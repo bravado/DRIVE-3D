@@ -1,0 +1,163 @@
+extends SceneTree
+
+const Car = preload("res://demos/driving_lab/lab_car.gd")
+const DT: float = Drive3DContract.DELTA_SECONDS
+const ID: StringName = &"transmission"
+const REQUEST = Drive3DDrivingCommand.GearRequest
+
+class Driver extends Drive3DDriverController:
+	var command := Drive3DDrivingCommand.new()
+	func sample(_state: Drive3DVehicleState, _tick: int) -> Drive3DDrivingCommand:
+		var value: Drive3DDrivingCommand = command.normalized()
+		command.gear_request = Drive3DDrivingCommand.GearRequest.NONE
+		return value
+	func release_inputs() -> void:
+		command = Drive3DDrivingCommand.new()
+
+var host := Drive3DPhysicsHost.new()
+var backend := Drive3DPhysicalDynamics.new()
+var driver := Driver.new()
+var actor: Drive3DVehicleActor
+var definition: Drive3DVehicleDefinition = Car.definition()
+var start := Transform3D(Basis.IDENTITY, Vector3(0, 0.9, 0))
+var ok: bool = true
+var prior_speed: float = 0.0
+var elapsed: int = 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func expect(value: bool, message: String) -> void:
+	if not value:
+		ok = false
+		print("D3-05 TRANSMISSION FAIL: ", message)
+
+func wait_ticks(count: int, phase: String = "") -> void:
+	for n: int in range(count):
+		await host.tick_boundary
+		if actor.is_faulted():
+			expect(false, "actor fault: " + phase)
+			quit(1)
+			return
+		var s: Drive3DVehicleState = actor.get_state()
+		var speed: float = s.signed_forward_speed_m_s()
+		var acceleration: float = (speed - prior_speed) / DT
+		prior_speed = speed
+		elapsed += 1
+		if not phase.is_empty() and (n == 0 or n == count - 1 or elapsed % 60 == 0):
+			measure(phase, acceleration)
+
+func measure(phase: String, acceleration: float) -> void:
+	var s: Drive3DVehicleState = actor.get_state()
+	var d: Dictionary = backend.drivetrain_diagnostic()
+	print("D3-05 TRANS,%s,%d,%.4f,%.3f,%d,%.3f,%.3f,%.4f,%s" % [phase, elapsed, s.signed_forward_speed_m_s(), s.engine_rpm, s.gear, d["engine_torque_nm"], d["wheel_torque_nm"], acceleration, str(d["limiter_active"])])
+
+func reset() -> void:
+	expect(host.clock.reset(ID, start), "reset")
+	driver.release_inputs()
+	await wait_ticks(120)
+	prior_speed = actor.get_state().signed_forward_speed_m_s()
+	elapsed = 0
+
+func select_gear(gear: int) -> void:
+	for n: int in range(1, gear):
+		driver.command.gear_request = REQUEST.SHIFT_UP
+		await wait_ticks(1)
+	expect(actor.get_state().gear == gear, "select manual gear %d" % gear)
+
+func _run() -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	var ground := StaticBody3D.new()
+	ground.position.y = -0.5
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1000, 1, 24000)
+	shape.shape = box
+	ground.add_child(shape)
+	world.add_child(ground)
+	world.add_child(host)
+	backend.host = host
+	backend.drivetrain_profile = Drive3DDrivetrainProfile.stunt()
+	actor = host.clock.spawn(ID, definition, backend, driver, start)
+	if actor == null:
+		quit(1)
+		return
+	print("D3-05 TRANS columns: phase,tick,signed_m_s,rpm,gear,engine_nm,driven_wheel_nm,accel_m_s2,limiter")
+	var launch: Array[float] = []
+	var top: Array[float] = []
+	for gear: int in range(1, 6):
+		await reset()
+		await select_gear(gear)
+		driver.command.throttle = 1.0
+		await wait_ticks(180, "launch_%d" % gear)
+		launch.append(actor.get_state().signed_forward_speed_m_s())
+		var peak: float = launch[-1]
+		var tail_start: float = 0.0
+		var limiter_seen: bool = false
+		for second: int in range(57):
+			await wait_ticks(60, "max_%d" % gear)
+			var state: Drive3DVehicleState = actor.get_state()
+			peak = maxf(peak, state.signed_forward_speed_m_s())
+			limiter_seen = limiter_seen or bool(backend.drivetrain_diagnostic()["limiter_active"])
+			expect(state.gear == gear, "manual gear retention %d" % gear)
+			if second == 51:
+				tail_start = state.signed_forward_speed_m_s()
+		top.append(peak)
+		var last: Drive3DVehicleState = actor.get_state()
+		print("D3-05 TOP gear=%d peak_m_s=%.4f final_m_s=%.4f tail_delta_m_s=%.4f" % [gear, peak, last.signed_forward_speed_m_s(), last.signed_forward_speed_m_s() - tail_start])
+		expect(peak > 3.0, "gear %d produces motion" % gear)
+		if gear == 1:
+			expect(limiter_seen and last.engine_rpm > 6000.0 and last.engine_rpm <= 6800.0, "first gear sustained limiter")
+	expect(launch[0] > launch[4] * 1.25, "first gear must accelerate materially faster than fifth")
+	expect(top[1] > top[0] * 1.20 and top[2] > top[0] * 1.20, "higher gears materially extend speed")
+	await reset()
+	driver.command.throttle = 1.0
+	await wait_ticks(120, "before_upshift")
+	driver.command.throttle = 0.0
+	var before: Drive3DVehicleState = actor.get_state()
+	driver.command.gear_request = REQUEST.SHIFT_UP
+	await wait_ticks(1, "after_upshift")
+	var after: Drive3DVehicleState = actor.get_state()
+	expect(after.gear == 2 and after.engine_rpm < before.engine_rpm * 0.85, "upshift materially reduces RPM")
+	expect(absf(after.signed_forward_speed_m_s() - before.signed_forward_speed_m_s()) < 1.0, "RPM comparison at same road speed")
+	await reset()
+	driver.command.gear_request = REQUEST.NEUTRAL
+	driver.command.throttle = 1.0
+	await wait_ticks(180, "neutral")
+	expect(actor.get_state().gear == 0 and actor.get_state().engine_rpm > 6000.0 and absf(float(backend.drivetrain_diagnostic()["wheel_torque_nm"])) < 0.001, "neutral free rev without drive torque")
+	expect(actor.get_state().speed_m_s() < 0.5, "neutral does not propel car")
+	await reset()
+	driver.command.gear_request = REQUEST.REVERSE
+	driver.command.throttle = 0.7
+	await wait_ticks(120, "reverse")
+	expect(actor.get_state().gear == -1 and actor.get_state().signed_forward_speed_m_s() < -0.8 and float(backend.drivetrain_diagnostic()["wheel_torque_nm"]) <= 0.0, "reverse propulsion")
+	driver.command.gear_request = REQUEST.DRIVE
+	await wait_ticks(1, "reject_drive")
+	expect(actor.get_state().gear == -1, "reject forward selection while reversing")
+	await reset()
+	driver.command.throttle = 1.0
+	await wait_ticks(120)
+	driver.command.gear_request = REQUEST.REVERSE
+	await wait_ticks(1, "reject_reverse")
+	expect(actor.get_state().gear == 1, "reject reverse while moving forward")
+	expect(host.clock.despawn(ID), "despawn manual")
+	driver.release_inputs()
+	backend.drivetrain_profile = Drive3DDrivetrainProfile.arcade()
+	actor = host.clock.spawn(ID, definition, backend, driver, start)
+	if actor == null:
+		quit(1)
+		return
+	await wait_ticks(120)
+	driver.command.throttle = 1.0
+	await wait_ticks(1800, "automatic_acceleration")
+	expect(actor.get_state().gear >= 3, "automatic progresses through multiple gears")
+	driver.command.throttle = 0.0
+	driver.command.brake = 1.0
+	await wait_ticks(600, "automatic_braking")
+	expect(actor.get_state().gear == 1 and actor.get_state().speed_m_s() < 1.0, "automatic downshift at stop")
+	expect(host.shutdown(), "shutdown")
+	print("D3-05 SUMMARY launch_3s_m_s=", launch, " max_60s_m_s=", top)
+	if ok:
+		print("DRIVE3D_TEST_OK")
+	quit(0 if ok else 1)

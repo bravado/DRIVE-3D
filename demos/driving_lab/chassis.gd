@@ -29,6 +29,9 @@ var _pedals := Label.new()
 var _shift_label := Label.new()
 var _shift_until: int = 0
 var _settings := PanelContainer.new()
+var _lab_window: Window
+var _original_scale: Vector2i
+var _original_aspect: Window.ContentScaleAspect
 var _record := CheckButton.new()
 var _record_tick: int = -1
 var _record_previous_speed: float = 0.0
@@ -341,8 +344,11 @@ func _button(parent: Control, title: String, callback: Callable) -> Button:
 	return button
 
 func _build_dashboard(canvas: CanvasLayer) -> void:
-	get_window().content_scale_size = Vector2i(640, 360)
-	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	_lab_window = get_window()
+	_original_scale = _lab_window.content_scale_size
+	_original_aspect = _lab_window.content_scale_aspect
+	_lab_window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	_lab_window.size_changed.connect(_layout_dashboard)
 	var panel := PanelContainer.new()
 	panel.position = Vector2(8, 8)
 	canvas.add_child(panel)
@@ -357,6 +363,10 @@ func _build_dashboard(canvas: CanvasLayer) -> void:
 	headline.add_child(_dash)
 	_tach.max_value = 6800.0
 	_tach.show_percentage = false
+	_tach.draw.connect(func() -> void:
+		var width: float = _tach.size.x * 300.0 / _tach.max_value
+		_tach.draw_rect(Rect2(_tach.size.x - width, 0.0, width, _tach.size.y), Color(0.9, 0.17, 0.12, 0.65))
+	)
 	_tach.custom_minimum_size = Vector2(295, 18)
 	ui.add_child(_tach)
 	_pedals.add_theme_font_size_override("font_size", 15)
@@ -366,7 +376,8 @@ func _build_dashboard(canvas: CanvasLayer) -> void:
 	var gears := HBoxContainer.new()
 	ui.add_child(gears)
 	for entry: Array in [["R", Drive3DDrivingCommand.GearRequest.REVERSE], ["N", Drive3DDrivingCommand.GearRequest.NEUTRAL], ["D", Drive3DDrivingCommand.GearRequest.DRIVE], ["−", Drive3DDrivingCommand.GearRequest.SHIFT_DOWN], ["+", Drive3DDrivingCommand.GearRequest.SHIFT_UP]]:
-		_button(gears, entry[0], _request_gear.bind(entry[1]))
+		var gear_button: Button = _button(gears, entry[0], _request_gear.bind(entry[1]))
+		gear_button.name = "GearRequest%d" % int(entry[1])
 	_button(gears, "Setup", _toggle_settings)
 	var quick := HBoxContainer.new()
 	ui.add_child(quick)
@@ -437,7 +448,25 @@ func _build_dashboard(canvas: CanvasLayer) -> void:
 	settings.add_child(_hud)
 	_hud.add_theme_font_size_override("font_size", 12)
 	_hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_settings.visible = false
+	_settings.visible = true
+	_layout_dashboard()
+
+func _layout_dashboard() -> void:
+	if not is_instance_valid(_lab_window):
+		return
+	var portrait: bool = _lab_window.size.x < _lab_window.size.y
+	var target := Vector2i(390, 640) if portrait else Vector2i(640, 360)
+	if _lab_window.content_scale_size != target:
+		_lab_window.content_scale_size = target
+	_settings.position = Vector2(8, 250) if portrait else Vector2(335, 8)
+
+func _exit_tree() -> void:
+	if is_instance_valid(_lab_window):
+		if _lab_window.size_changed.is_connected(_layout_dashboard):
+			_lab_window.size_changed.disconnect(_layout_dashboard)
+		_lab_window.content_scale_size = _original_scale
+		_lab_window.content_scale_aspect = _original_aspect
+	_record_file = null
 
 func _toggle_settings() -> void:
 	_settings.visible = not _settings.visible
@@ -448,10 +477,13 @@ func _request_gear(request: Drive3DDrivingCommand.GearRequest) -> void:
 func _toggle_record(enabled: bool) -> void:
 	_record_tick = -1
 	_record_file = null
+	_record.text = "Record acceleration (CSV)"
 	if enabled:
 		_record_file = FileAccess.open("user://transmission.csv", FileAccess.WRITE)
 		if _record_file != null:
 			_record_file.store_line("tick,seconds,speed_m_s,rpm,gear,engine_nm,wheel_nm,accel_m_s2,throttle,brake,limiter")
+			_record_file.flush()
+			_record.text = "Recording: user://transmission.csv"
 		else:
 			_record.set_pressed_no_signal(false)
 
@@ -464,11 +496,13 @@ func _present_dashboard(state: Drive3DVehicleState) -> void:
 	_dash.text = "%03.0f km/h  %s\n%s · %s" % [state.speed_m_s() * 3.6, "AUTO" if data["automatic"] else "MANUAL", "ARCADE" if _profile_index == 0 else "STUNT", _layout.get_item_text(_layout.selected)]
 	_tach.max_value = float(data["redline_rpm"])
 	_tach.value = state.engine_rpm
+	_tach.queue_redraw()
 	_tach.modulate = Color.TOMATO if state.engine_rpm >= _tach.max_value - 300.0 else Color.WHITE
 	_pedals.text = "%4.0f RPM / %.0f REDLINE  %s\nT %3.0f%%   B %3.0f%%    %.2f × %.2f\nEngine %.0f Nm  Wheels %.0f Nm" % [state.engine_rpm, data["redline_rpm"], "LIMIT" if data["limiter_active"] else "", float(data["throttle"]) * 100.0, float(data["brake"]) * 100.0, data["gear_ratio"], data["final_drive"], data["engine_torque_nm"], data["wheel_torque_nm"]]
 	if data["gear"] != data["previous_gear"]:
 		_shift_until = state.tick + 45
-		_shift_label.text = "SHIFT %s → %s" % [str(data["previous_gear"]), _gear_label.text]
+			var prior: int = data["previous_gear"]
+		_shift_label.text = "SHIFT %s → %s" % ["R" if prior < 0 else ("N" if prior == 0 else str(prior)), _gear_label.text]
 	elif state.tick > _shift_until or _shift_label.text.is_empty():
 		_shift_label.text = "GEAR HELD"
 	if _record_file != null and state.tick != _record_tick:

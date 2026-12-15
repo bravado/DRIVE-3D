@@ -15,10 +15,15 @@ torque is per eligible rear wheel. Existing profiles continue to validate.
 Profile torque curve uses normalized RPM and torque multiplier, linearly
 interpolated. Positive descending gear ratios, final drive and separate reverse.
 Starts in gear 1 at idle; manual shift up/down, neutral, reverse/drive
-direction guards at 0.8 m/s. Automatic shifts use shaft RPM with an 18-tick
-cooldown; explicit shift requests also accepted. Engine RPM is a rate-limited
-shaft-speed approximation with idle floor, neutral free rev and torque cutoff
-at redline; no clutch, engine inertia, differential or shift torque interruption.
+direction guards at 0.8 m/s. Automatic shifts use driven-wheel shaft RPM:
+up above 6000 RPM, down below 2200 RPM, 18-tick (0.3 s) cooldown and
+projected next-ratio RPM must remain on the safe side of the opposite
+threshold. Manual holds gear indefinitely unless a valid request arrives.
+A valid shift immediately recalculates coupled engine RPM from shaft speed;
+between shifts engine RPM follows at 12000 RPM/s. The limiter tapers torque
+over the final 300 RPM (or half the upshift-to-redline margin if smaller),
+cutting at redline. No clutch, engine inertia, differential or shift torque
+interruption. Explicit shift requests also accepted in automatic mode.
 Wheel inertia is independent per wheel; airborne wheels spin but never
 generate tire force. Steering limit decreases with speed.
 
@@ -56,10 +61,21 @@ state publishes actual integrated wheel rotation and contact-local slip
 Select keyboard/gamepad/touch. WASD/arrows, Space handbrake, 1/2/3 reverse/
 neutral/drive, Q/E shift down/up. P pause, V debug, C cycle six camera modes.
 F1/R flat, F2 slope, F3 bumps, F4 straight, F5 slalom, F6 drift. Location
-dropdown and Reset also available. Arcade uses automatic, higher grip and
-assists; Stunt uses manual and unassisted handling. Grip and engine torque
-controls apply via validated fresh actor lease at the last selected spawn
-(not mid-step mutation); select a profile then Apply for iterative tuning.
+dropdown and Reset also available. The dashboard shows mode, gear, speed,
+RPM/redline, limiter, throttle/brake, signed ratio × final drive, engine
+torque and signed delivered wheel torque. Setup exposes transmission mode,
+Arcade/Stunt handling, FWD/RWD/AWD and four independently enabled assists.
+Settings apply by respawning the actor at the selected spawn, not mid-step;
+grip and torque sliders apply via Apply. The Straight button selects the
+3 km transmission runway. R/N/D/−/+ buttons use the controller's one-shot
+gear request accumulator; keyboard/gamepad and multi-touch remain supported.
+Enable Record acceleration in Setup to overwrite user://transmission.csv
+with committed speed/RPM/torque/gear/acceleration/limiter samples. Disable to
+close the file. Start recording after reset and settling for comparable runs.
+The physical backend's detached drivetrain_diagnostic() gives the applied
+engine torque and signed sum of driven wheel torques after TC, before tire
+reaction. RPM is the committed post-integration value; torque is the input
+to that integration, not a measured ground force or dynamometer output.
 Check acceleration, brake markers, reverse at rest, high-speed steering,
 slalom, rear handbrake drift and release, airborne wheel spin and reset.
 Watch actual wheel slip/RPM/gear in capability-aware telemetry. Test source
