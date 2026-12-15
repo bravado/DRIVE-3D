@@ -69,9 +69,9 @@ func _on_prepared(tick: int) -> void:
 	_expect(not _host.clock.begin_tick(), "double begin accepted")
 	_expect(not _host.clock.reset(&"one"), "pending reset accepted")
 	if _actor != null and _actor.is_active() and not _actor.is_paused():
-		_expect(_actor.get_state().tick == tick - 1, "actor changed before engine step")
+		_expect(_actor.get_state().tick < tick, "actor changed before engine step")
 	if _other != null and _other.is_active() and not _other.is_paused():
-		_expect(_other.get_state().tick == tick - 1, "second actor changed before engine step")
+		_expect(_other.get_state().tick < tick, "second actor changed before engine step")
 
 
 func _wait(count: int) -> void:

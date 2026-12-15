@@ -43,10 +43,10 @@ func _custom_collision() -> PackedScene:
 	var offset := Node3D.new()
 	group.add_child(offset)
 	offset.owner = group
-	offset.position.y = 0.04
+	offset.position.y = -0.30
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(1.55, 0.4, 3.2)
+	box.size = Vector3(1.95, 0.08, 3.2)
 	shape.shape = box
 	offset.add_child(shape)
 	shape.owner = group
@@ -98,6 +98,15 @@ func _run() -> void:
 		_expect(wheel.surface_id == &"", "unresolved surface ID leaked")
 	for wheel: Drive3DWheelState in unknown.get_state().wheels:
 		_expect(wheel.grounded and wheel.surface_id == &"", "malformed metadata not sanitized")
+	await _wait(20)
+	_expect(not upside.get_state().grounded, "inverted car did not naturally lose contact")
+	var airborne_event: bool = false
+	for event: Drive3DVehicleEvent in upside.drain_events():
+		airborne_event = airborne_event or event.kind == Drive3DVehicleEvent.Kind.AIRBORNE
+	_expect(airborne_event, "missing natural airborne transition")
+	for sample: Dictionary in inverted.force_samples():
+		_expect(not sample["grounded"] and sample["suspension_force_n"] == Vector3.ZERO
+			and sample["tangent_force_n"] == Vector3.ZERO, "force persisted after natural contact loss")
 	_expect(_host.clock.despawn(&"ceiling") and _host.clock.despawn(&"unknown"), "fixture despawn rejected")
 	await _wait(90)
 	state = actor.get_state()
@@ -126,7 +135,8 @@ func _run() -> void:
 	var copy: Array[Dictionary] = backend.force_samples()
 	if not copy.is_empty():
 		copy[0]["normal"] = Vector3(NAN, 0, 0)
-		_expect((backend.force_samples()[0]["normal"] as Vector3).is_finite(), "debug data aliases internal state")
+		var original: Vector3 = backend.force_samples()[0]["normal"]
+		_expect(original.is_finite(), "debug data aliases internal state")
 	_expect(_host.shutdown(), "shutdown rejected")
 	if _ok:
 		print("DRIVE3D_TEST_OK")
