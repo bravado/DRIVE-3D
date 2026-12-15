@@ -31,6 +31,8 @@ var _samples: Array[Dictionary] = []
 var _steering_speed: float = 0.0
 var _drive_diagnostic: Dictionary = {}
 var _wheel_torque_nm: float = 0.0
+var _engine_brake_wheel_nm: float = 0.0
+var _propulsion_wheel_nm: float = 0.0
 
 
 func capabilities() -> Drive3DBackendCapabilities:
@@ -146,6 +148,8 @@ func reset_state(pose: Transform3D) -> Drive3DVehicleState:
 	_steering_speed = 0.0
 	_drivetrain.reset(_definition)
 	_wheel_torque_nm = 0.0
+	_engine_brake_wheel_nm = 0.0
+	_propulsion_wheel_nm = 0.0
 	_capture_drive_diagnostic()
 	_committed = initial_state(_definition, pose)
 	_committed.gear = _drivetrain.gear
@@ -270,6 +274,8 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 	var load_limit: float = _definition.mass_kg * 9.81 * 4.0
 	_drivetrain.prepare(_definition, command, previous.signed_forward_speed_m_s(), dt)
 	_wheel_torque_nm = 0.0
+	_engine_brake_wheel_nm = 0.0
+	_propulsion_wheel_nm = 0.0
 	var drag: Vector3 = -linear * linear.length() * _drivetrain.profile.drag_n_per_speed_squared
 	if not drag.is_finite():
 		return _reject_step()
@@ -278,8 +284,14 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 	for i: int in range(_definition.wheels.size()):
 		var wheel: Drive3DWheelDefinition = _definition.wheels[i]
 		var drive: float = _drivetrain.drive_torque(_definition, wheel, command, previous.wheels[i].longitudinal_slip)
-		_wheel_torque_nm += drive
-		var brake: float = _drivetrain.brake_torque(_definition, wheel, command, previous.wheels[i].longitudinal_slip)
+		var engine_brake: float = _drivetrain.engine_brake_torque(wheel)
+		var rotation_sign: float = signf(_drivetrain.omega[i])
+		if is_zero_approx(_drivetrain.omega[i]):
+			rotation_sign = signf(previous.signed_forward_speed_m_s())
+		_propulsion_wheel_nm += drive
+		_engine_brake_wheel_nm -= rotation_sign * engine_brake
+		_wheel_torque_nm += drive - rotation_sign * engine_brake
+		var brake: float = _drivetrain.brake_torque(_definition, wheel, command, previous.wheels[i].longitudinal_slip) + engine_brake
 		var contact: Dictionary = _contact(pose, wheel)
 		var sample: Dictionary = {"wheel_id": wheel.wheel_id,
 			"mount": pose * wheel.mount_position_m, "grounded": false,
@@ -393,7 +405,8 @@ func completed_integrations() -> int:
 	return _completed_integrations
 
 ## Detached data from the last successful physical integration or reset.
-## Wheel torque is the signed sum after TC, before tire reaction.
+## Wheel torque is signed net drivetrain demand (propulsion after TC plus
+## passive engine drag), before tire reaction; excludes service/handbrake.
 func drivetrain_diagnostic() -> Dictionary:
 	return _drive_diagnostic.duplicate(true)
 
@@ -407,7 +420,13 @@ func _capture_drive_diagnostic() -> void:
 		"gear_ratio": _drivetrain.gear_ratio(),
 		"final_drive": _drivetrain.profile.final_drive,
 		"engine_torque_nm": _drivetrain.engine_torque_nm,
+		"propulsion_engine_nm": _drivetrain.propulsion_torque_nm,
+		"engine_braking_nm": _drivetrain.engine_braking_nm,
 		"wheel_torque_nm": _wheel_torque_nm,
+		"propulsion_wheel_nm": _propulsion_wheel_nm,
+		"engine_brake_wheel_nm": _engine_brake_wheel_nm,
+		"shift_rejected": _drivetrain.shift_rejected,
+		"projected_shift_rpm": _drivetrain.projected_shift_rpm,
 		"limiter_active": _drivetrain.limiter_active,
 		"throttle": _command.throttle if _command != null else 0.0,
 		"brake": _command.brake if _command != null else 0.0,

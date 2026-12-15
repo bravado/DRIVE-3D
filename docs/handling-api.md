@@ -102,3 +102,39 @@ are required. No claimed top speed, cross-platform determinism, handling
 quality or measured tolerances until execution. Single-ray contact,
 simplified axle classification, no moving-ground reaction, and no
 full mechanical simulation remain limitations.
+
+## Engine braking and over-rev protection
+
+Closed throttle now generates passive engine drag in the coupled drivetrain.
+The validated engine_braking_curve uses normalized shaft RPM from idle to
+redline, multiplied by engine_braking_strength (Arcade 0.30; Stunt 0.45),
+peak engine torque, and 1 - throttle. At or below idle and in neutral drag
+is zero. Each driven wheel receives the drag magnitude times the absolute
+gear ratio and final drive, divided equally across driven wheels. It enters
+the existing passive brake reaction solver, shares the bounded contact grip,
+and does not command opposite-direction propulsion or inject body velocity.
+Service brakes and handbrake remain separate. The rev limiter only cuts
+propulsion; it does not cancel passive drag.
+
+Lower-gear engagement is rejected if predicted shaft RPM exceeds redline,
+using the greater of driven wheel shaft speed and road-speed-derived wheel
+speed (conservative under wheel lock or spin). DRIVE from neutral selects
+the lowest safe forward gear; if none is safe the request is rejected.
+The dashboard shows the projected RPM for a blocked shift. A valid downshift
+raises RPM immediately, not speed; tire forces decelerate the car gradually.
+At full throttle no engine drag is commanded, so safe downshifting may
+increase acceleration rather than reduce speed. This is not a clutch,
+rev-matching, mechanical damage or engine inertia simulation.
+
+Diagnostics and CSV now distinguish propulsion, engine drag magnitude, signed
+net crank torque and signed wheel demand before tire reaction; wheel demand
+excludes service/handbrake torque. The physical suite prints D3-05 COAST
+for six repeatable coast runs from approximately 15 m/s, with two seconds
+of zero throttle and zero service brake, plus safe and rejected downshifts,
+reverse drag and neutral isolation. Compare first versus fifth versus neutral
+and confirm that speed does not jump on gear selection. Run with make test
+SUITE=tests/physics/handling/test_transmission.gd. For graphical acceptance,
+select manual and Straight, accelerate to 50–55 km/h, release W and compare
+coast in second versus first (Q), then repeat in neutral (2). At ~97 km/h in
+second request first and observe SHIFT BLOCKED. Compare Arcade and Stunt
+without changing the transmission setting.

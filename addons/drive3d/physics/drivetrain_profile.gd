@@ -13,6 +13,10 @@ enum DriveLayout { AUTHORED, FRONT, REAR, ALL }
 @export var downshift_rpm: float = 2200.0
 ## Piecewise-linear normalized RPM/torque pairs, multiplied by definition torque.
 @export var torque_curve: PackedVector2Array = PackedVector2Array([Vector2(0, 0.65), Vector2(0.45, 1), Vector2(0.8, 0.85), Vector2(1, 0.5)])
+## Closed-throttle drag as a fraction of peak engine torque. Curve domain
+## spans idle (0) to redline (1), with zero drag at the idle boundary.
+@export var engine_braking_strength: float = 0.30
+@export var engine_braking_curve: PackedVector2Array = PackedVector2Array([Vector2(0, 0), Vector2(0.35, 0.5), Vector2(0.7, 0.8), Vector2(1, 1)])
 @export var wheel_inertia_kg_m2: float = 1.6
 @export var longitudinal_stiffness: float = 9.0
 @export var lateral_stiffness: float = 5.0
@@ -35,6 +39,14 @@ func is_valid() -> bool:
 		var p: Vector2 = torque_curve[i]
 		if not _bounded(p.x, 0.0, 1.0) or not _bounded(p.y, 0.0, 1.5) or (i > 0 and p.x <= torque_curve[i - 1].x):
 			return false
+	if engine_braking_curve.size() < 2 or engine_braking_curve.size() > 64:
+		return false
+	for i: int in range(engine_braking_curve.size()):
+		var point: Vector2 = engine_braking_curve[i]
+		if not _bounded(point.x, 0.0, 1.0) or not _bounded(point.y, 0.0, 1.0) or (i > 0 and point.x <= engine_braking_curve[i - 1].x):
+			return false
+	if engine_braking_curve[0] != Vector2.ZERO or engine_braking_curve[-1].x != 1.0 or not _bounded(engine_braking_strength, 0.0, 1.0):
+		return false
 	return (torque_curve[0].x == 0.0 and torque_curve[-1].x == 1.0
 		and _bounded(reverse_ratio, 0.1, 10.0) and _bounded(final_drive, 0.1, 10.0)
 		and _bounded(idle_rpm, 100.0, 3000.0) and _bounded(redline_rpm, 2000.0, 20000.0)
@@ -57,6 +69,15 @@ func torque_factor(rpm: float) -> float:
 			return lerpf(a.y, b.y, (x - a.x) / (b.x - a.x))
 	return 0.0
 
+func engine_braking_factor(shaft_speed_rpm: float) -> float:
+	var x: float = clampf((shaft_speed_rpm - idle_rpm) / (redline_rpm - idle_rpm), 0.0, 1.0)
+	for i: int in range(1, engine_braking_curve.size()):
+		var a: Vector2 = engine_braking_curve[i - 1]
+		var b: Vector2 = engine_braking_curve[i]
+		if x <= b.x:
+			return engine_braking_strength * lerpf(a.y, b.y, (x - a.x) / (b.x - a.x))
+	return 0.0
+
 static func arcade() -> Drive3DDrivetrainProfile:
 	var p := Drive3DDrivetrainProfile.new()
 	p.drift_assist = 0.7
@@ -66,6 +87,7 @@ static func arcade() -> Drive3DDrivetrainProfile:
 static func stunt() -> Drive3DDrivetrainProfile:
 	var p := Drive3DDrivetrainProfile.new()
 	p.automatic = false
+	p.engine_braking_strength = 0.45
 	p.steering_speed_m_s = 25.0
 	p.lateral_stiffness = 4.0
 	return p

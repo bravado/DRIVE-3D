@@ -22,7 +22,12 @@ func capture(name: String) -> bool:
 	return true
 
 func click(button: Control) -> void:
-	var point: Vector2 = button.get_global_rect().get_center()
+	var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	root.push_input(motion, true)
+	await process_frame
 	for down: bool in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.position = point
@@ -42,7 +47,9 @@ func _run() -> void:
 	await click(lab._automatic)
 	await lab.host.tick_boundary
 	await lab.host.tick_boundary
-	ok = ok and not bool(lab.backend.drivetrain_diagnostic()["automatic"])
+	var manual_ok: bool = not bool(lab.backend.drivetrain_diagnostic()["automatic"])
+	print("D3-05 GRAPHICAL manual click=", manual_ok)
+	ok = ok and manual_ok
 	var button := lab.find_child("GearRequest4", true, false) as Button
 	if button == null:
 		quit(1)
@@ -50,7 +57,9 @@ func _run() -> void:
 	await click(button)
 	await lab.host.tick_boundary
 	await lab.host.tick_boundary
-	ok = ok and lab.actor.get_state().gear == 2
+	var shift_ok: bool = lab.actor.get_state().gear == 2
+	print("D3-05 GRAPHICAL shift click=", shift_ok, " gear=", lab.actor.get_state().gear)
+	ok = ok and shift_ok
 	ok = (await capture("transmission-manual-shift")) and ok
 	root.size = Vector2i(844, 390)
 	await frames(8)

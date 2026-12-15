@@ -65,6 +65,87 @@ func select_gear(gear: int) -> void:
 		await wait_ticks(1)
 	expect(actor.get_state().gear == gear, "select manual gear %d" % gear)
 
+func reach_speed(target: float) -> void:
+	driver.command.throttle = 1.0
+	for n: int in range(1200):
+		if actor.get_state().signed_forward_speed_m_s() >= target:
+			return
+		await wait_ticks(1)
+	expect(false, "failed to reach coast test speed")
+
+func coast_tests() -> void:
+	var losses: Array[float] = []
+	for gear: int in range(6):
+		await reset()
+		# Identical first-gear launch to ~15 m/s, then shift to target
+		# with closed throttle. Only the selected ratio differs.
+		await reach_speed(15.0)
+		driver.command.throttle = 0.0
+		if gear == 0:
+			driver.command.gear_request = REQUEST.NEUTRAL
+			await wait_ticks(1)
+		else:
+			for n: int in range(1, gear):
+				driver.command.gear_request = REQUEST.SHIFT_UP
+				await wait_ticks(1)
+		expect(actor.get_state().gear == gear, "coast gear selection")
+		var initial: Drive3DVehicleState = actor.get_state()
+		var sample: Dictionary = backend.drivetrain_diagnostic()
+		if gear == 0:
+			expect(float(sample["engine_braking_nm"]) == 0.0 and float(sample["wheel_torque_nm"]) == 0.0, "neutral no engine drag")
+		else:
+			expect(float(sample["engine_torque_nm"]) < 0.0 and float(sample["engine_brake_wheel_nm"]) < 0.0, "forward engine drag sign")
+		await wait_ticks(120, "coast_%d" % gear)
+		var final: Drive3DVehicleState = actor.get_state()
+		var loss: float = initial.signed_forward_speed_m_s() - final.signed_forward_speed_m_s()
+		losses.append(loss)
+		print("D3-05 COAST gear=%d start_m_s=%.4f end_m_s=%.4f loss_m_s=%.4f avg_decel_m_s2=%.4f start_rpm=%.2f engine_nm=%.2f wheel_nm=%.2f" % [gear, initial.signed_forward_speed_m_s(), final.signed_forward_speed_m_s(), loss, loss / 2.0, initial.engine_rpm, sample["engine_torque_nm"], sample["wheel_torque_nm"]])
+		expect(final.signed_forward_speed_m_s() > 0.0 and loss > 0.0, "passive coast deceleration")
+	expect(losses[1] > losses[0] + 1.0 and losses[1] > losses[5] + 1.0, "first gear materially stronger than neutral/fifth")
+	for gear: int in range(1, 5):
+		expect(losses[gear] > losses[gear + 1], "lower gear increases engine braking")
+	# Same-speed comparison: safe 2->1 with throttle and brake released.
+	await reset()
+	await reach_speed(15.0)
+	driver.command.throttle = 0.0
+	driver.command.gear_request = REQUEST.SHIFT_UP
+	await wait_ticks(1)
+	var before: Drive3DVehicleState = actor.get_state()
+	var drag_before: float = absf(float(backend.drivetrain_diagnostic()["engine_brake_wheel_nm"]))
+	driver.command.gear_request = REQUEST.SHIFT_DOWN
+	await wait_ticks(1, "coast_downshift")
+	var after: Drive3DVehicleState = actor.get_state()
+	expect(after.gear == 1 and after.engine_rpm > before.engine_rpm * 1.25, "safe downshift raises RPM")
+	expect(absf(after.signed_forward_speed_m_s() - before.signed_forward_speed_m_s()) < 0.5, "downshift does not teleport speed")
+	expect(absf(float(backend.drivetrain_diagnostic()["engine_brake_wheel_nm"])) > drag_before * 1.25, "downshift raises resistive torque")
+	await wait_ticks(120, "downshift_deceleration")
+	expect(actor.get_state().signed_forward_speed_m_s() < after.signed_forward_speed_m_s() - 1.0, "downshift decelerates without service brake")
+	# Unsafe 2->1 at a road speed beyond first gear's redline.
+	await reset()
+	await reach_speed(15.0)
+	driver.command.gear_request = REQUEST.SHIFT_UP
+	await wait_ticks(1)
+	await reach_speed(27.0)
+	driver.command.throttle = 0.0
+	driver.command.gear_request = REQUEST.SHIFT_DOWN
+	await wait_ticks(1, "overrev_rejected")
+	var guard: Dictionary = backend.drivetrain_diagnostic()
+	expect(actor.get_state().gear == 2 and bool(guard["shift_rejected"]) and float(guard["projected_shift_rpm"]) > float(guard["redline_rpm"]), "over-rev downshift blocked")
+	# Reverse drag has the opposite wheel-torque sign to forward drag.
+	await reset()
+	driver.command.gear_request = REQUEST.REVERSE
+	driver.command.throttle = 1.0
+	await wait_ticks(120)
+	var reverse_start: float = actor.get_state().signed_forward_speed_m_s()
+	driver.command.throttle = 0.0
+	await wait_ticks(1)
+	expect(float(backend.drivetrain_diagnostic()["engine_brake_wheel_nm"]) > 0.0, "reverse braking torque opposes reverse rotation")
+	await wait_ticks(120, "reverse_coast")
+	expect(actor.get_state().signed_forward_speed_m_s() > reverse_start and actor.get_state().signed_forward_speed_m_s() <= 0.1, "reverse coast slows without reversing")
+	await wait_ticks(600)
+	expect(actor.get_state().signed_forward_speed_m_s() <= 0.1, "no reverse coast launch")
+	print("D3-05 COAST SUMMARY losses_m_s=", losses)
+
 func _run() -> void:
 	var world := Node3D.new()
 	root.add_child(world)
@@ -141,6 +222,7 @@ func _run() -> void:
 	driver.command.gear_request = REQUEST.REVERSE
 	await wait_ticks(1, "reject_reverse")
 	expect(actor.get_state().gear == 1, "reject reverse while moving forward")
+	await coast_tests()
 	expect(host.clock.despawn(ID), "despawn manual")
 	driver.release_inputs()
 	backend.drivetrain_profile = Drive3DDrivetrainProfile.arcade()

@@ -481,7 +481,7 @@ func _toggle_record(enabled: bool) -> void:
 	if enabled:
 		_record_file = FileAccess.open("user://transmission.csv", FileAccess.WRITE)
 		if _record_file != null:
-			_record_file.store_line("tick,seconds,speed_m_s,rpm,gear,engine_nm,wheel_nm,accel_m_s2,throttle,brake,limiter")
+			_record_file.store_line("tick,seconds,speed_m_s,rpm,gear,engine_nm,wheel_nm,accel_m_s2,throttle,brake,limiter,propulsion_engine_nm,engine_braking_nm,propulsion_wheel_nm,engine_brake_wheel_nm,shift_rejected,projected_shift_rpm")
 			_record_file.flush()
 			_record.text = "Recording: user://transmission.csv"
 		else:
@@ -498,13 +498,16 @@ func _present_dashboard(state: Drive3DVehicleState) -> void:
 	_tach.value = state.engine_rpm
 	_tach.queue_redraw()
 	_tach.modulate = Color.TOMATO if state.engine_rpm >= _tach.max_value - 300.0 else Color.WHITE
-	_pedals.text = "%4.0f RPM / %.0f REDLINE  %s\nT %3.0f%%   B %3.0f%%    %.2f × %.2f\nEngine %.0f Nm  Wheels %.0f Nm" % [state.engine_rpm, data["redline_rpm"], "LIMIT" if data["limiter_active"] else "", float(data["throttle"]) * 100.0, float(data["brake"]) * 100.0, data["gear_ratio"], data["final_drive"], data["engine_torque_nm"], data["wheel_torque_nm"]]
-	if data["gear"] != data["previous_gear"]:
+	_pedals.text = "%4.0f RPM / %.0f REDLINE  %s\nT %3.0f%%   B %3.0f%%    %.2f × %.2f\nEngine %+.0f Nm  Wheels %+.0f Nm\nEngine brake %.0f Nm" % [state.engine_rpm, data["redline_rpm"], "LIMIT" if data["limiter_active"] else "", float(data["throttle"]) * 100.0, float(data["brake"]) * 100.0, data["gear_ratio"], data["final_drive"], data["engine_torque_nm"], data["wheel_torque_nm"], data["engine_braking_nm"]]
+	if data["shift_rejected"]:
+		_shift_until = state.tick + 90
+		_shift_label.text = "SHIFT BLOCKED: %.0f RPM" % float(data["projected_shift_rpm"])
+	elif data["gear"] != data["previous_gear"]:
 		_shift_until = state.tick + 45
 		var prior: int = data["previous_gear"]
 		_shift_label.text = "SHIFT %s → %s" % ["R" if prior < 0 else ("N" if prior == 0 else str(prior)), _gear_label.text]
 	elif state.tick > _shift_until or _shift_label.text.is_empty():
-		_shift_label.text = "GEAR HELD"
+		_shift_label.text = "ENGINE BRAKING" if float(data["engine_braking_nm"]) > 1.0 and float(data["engine_torque_nm"]) < 0.0 else "GEAR HELD"
 	if actor.is_faulted():
 		_shift_label.text = "FAULT — Reset"
 	elif actor.is_paused():
@@ -512,7 +515,7 @@ func _present_dashboard(state: Drive3DVehicleState) -> void:
 	if _record_file != null and state.tick != _record_tick:
 		var speed: float = state.signed_forward_speed_m_s()
 		var acceleration: float = (speed - _record_previous_speed) / Drive3DContract.DELTA_SECONDS if _record_tick >= 0 else 0.0
-		_record_file.store_line("%d,%.4f,%.5f,%.2f,%d,%.3f,%.3f,%.4f,%.3f,%.3f,%s" % [state.tick, state.tick * Drive3DContract.DELTA_SECONDS, speed, state.engine_rpm, gear, data["engine_torque_nm"], data["wheel_torque_nm"], acceleration, data["throttle"], data["brake"], str(data["limiter_active"])])
+		_record_file.store_line("%d,%.4f,%.5f,%.2f,%d,%.3f,%.3f,%.4f,%.3f,%.3f,%s,%.3f,%.3f,%.3f,%.3f,%s,%.1f" % [state.tick, state.tick * Drive3DContract.DELTA_SECONDS, speed, state.engine_rpm, gear, data["engine_torque_nm"], data["wheel_torque_nm"], acceleration, data["throttle"], data["brake"], str(data["limiter_active"]), data["propulsion_engine_nm"], data["engine_braking_nm"], data["propulsion_wheel_nm"], data["engine_brake_wheel_nm"], str(data["shift_rejected"]), data["projected_shift_rpm"]])
 		_record_previous_speed = speed
 		_record_tick = state.tick
 		if state.tick % 60 == 0:

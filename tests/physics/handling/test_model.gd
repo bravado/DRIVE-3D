@@ -28,6 +28,17 @@ func _initialize() -> void:
 		result = Drive3DTireModel.solve(model.profile, 0.33, omega, 0.0, 0.0, Vector2(10, 0), 2500, 1.0, 0.0, 1.0, 1.0 / 60.0)
 		omega = result["omega"]
 	ok = ok and absf(Drive3DTireModel.slip(omega, 0.33, 10, 0).x) < initial_slip * 0.1
+	# Passive drag is zero at idle, grows with RPM, and varies by
+	# handling preset independently of transmission selection.
+	var arcade := Drive3DDrivetrainProfile.arcade()
+	var stunt := Drive3DDrivetrainProfile.stunt()
+	ok = ok and arcade.engine_braking_factor(arcade.idle_rpm) == 0.0
+	ok = ok and arcade.engine_braking_factor(3000.0) < arcade.engine_braking_factor(6000.0)
+	ok = ok and stunt.engine_braking_factor(6000.0) > arcade.engine_braking_factor(6000.0)
+	stunt.automatic = true
+	ok = ok and stunt.engine_braking_factor(6000.0) > arcade.engine_braking_factor(6000.0)
+	stunt.engine_braking_strength = NAN
+	ok = ok and not stunt.is_valid()
 	var bad := Drive3DDrivetrainProfile.new()
 	bad.wheel_inertia_kg_m2 = NAN
 	ok = ok and not bad.is_valid()
