@@ -42,6 +42,23 @@ func _run() -> void:
 	await lab.host.tick_boundary
 	await lab.host.tick_boundary
 	ok = ok and lab.actor.get_state().gear == 0
+	# Cockpit must be attached to each committed pose, not world-damped.
+	lab._select_camera(1)
+	for i: int in range(12):
+		await lab.host.tick_boundary
+		var target: Vector3 = lab.actor.get_state().pose * lab._camera.get_profile().mount_m
+		ok = ok and lab._camera.global_position.distance_to(target) < 0.001
+	ok = ok and lab._camera_label.text == "Camera: Cockpit"
+	ok = ok and not (lab._visual.get_node("ExteriorCabin") as Node3D).visible
+	lab._select_camera(0)
+	ok = ok and (lab._visual.get_node("ExteriorCabin") as Node3D).visible
+	lab._open_assists()
+	ok = ok and lab._settings.visible and lab._settings_tabs.current_tab == 1
+	lab._tc.button_pressed = false
+	await lab.host.tick_boundary
+	await lab.host.tick_boundary
+	ok = ok and lab.definition.handling.traction_assist == 0.0 and lab._assists_status.text.contains("TC OFF")
+	ok = ok and not bool(lab.backend.drivetrain_diagnostic()["automatic"])
 	ok = lab.host.shutdown() and ok
 	if ok:
 		print("DRIVE3D_TEST_OK")

@@ -44,6 +44,9 @@ func _run() -> void:
 	root.add_child(lab)
 	await frames(8)
 	var ok: bool = await capture("transmission-desktop-setup")
+	lab._setup_scroll.ensure_control_visible(lab._automatic)
+	await frames(4)
+	print("D3-05 GRAPHICAL automatic rect=", lab._automatic.get_global_rect(), " scroll=", lab._setup_scroll.get_global_rect())
 	await click(lab._automatic)
 	await lab.host.tick_boundary
 	await lab.host.tick_boundary
@@ -61,6 +64,24 @@ func _run() -> void:
 	print("D3-05 GRAPHICAL shift click=", shift_ok, " gear=", lab.actor.get_state().gear)
 	ok = ok and shift_ok
 	ok = (await capture("transmission-manual-shift")) and ok
+	lab._select_camera(1)
+	await lab.host.tick_boundary
+	ok = (await capture("transmission-cockpit")) and ok
+	var cockpit_ok: bool = lab._camera_label.text == "Camera: Cockpit" and lab._camera.global_position.distance_to(lab.actor.get_state().pose * lab._camera.get_profile().mount_m) < 0.001
+	print("D3-05 GRAPHICAL cockpit=", cockpit_ok)
+	ok = ok and cockpit_ok
+	lab._select_camera(0)
+	lab._open_assists()
+	await frames(4)
+	lab._assists_scroll.ensure_control_visible(lab._tc)
+	await frames(4)
+	await click(lab._tc)
+	await lab.host.tick_boundary
+	await lab.host.tick_boundary
+	var assists_ok: bool = lab.definition.handling.traction_assist == 0.0 and lab._assists_status.text.contains("TC OFF")
+	print("D3-05 GRAPHICAL assistance click=", assists_ok)
+	ok = ok and assists_ok
+	ok = (await capture("transmission-assists")) and ok
 	root.size = Vector2i(844, 390)
 	await frames(8)
 	ok = (await capture("transmission-landscape")) and ok

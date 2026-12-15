@@ -31,6 +31,14 @@ var _pedals := Label.new()
 var _shift_label := Label.new()
 var _shift_until: int = 0
 var _settings := PanelContainer.new()
+var _dashboard_panel: PanelContainer
+var _settings_tabs := TabContainer.new()
+var _setup_scroll := ScrollContainer.new()
+var _assists_scroll := ScrollContainer.new()
+var _camera_label := Label.new()
+var _assists_status := Label.new()
+var _slip_label := Label.new()
+const CAMERA_NAMES: Array[String] = ["Chase", "Cockpit", "Hood", "Top-down", "Isometric", "Trackside"]
 var _lab_window: Window
 var _original_scale: Vector2i
 var _original_aspect: Window.ContentScaleAspect
@@ -164,7 +172,7 @@ func _select_source(index: int) -> void:
 
 func _select_profile(index: int) -> void:
 	_profile_slot = index
-	_grip.value = 1.25 if index == 0 else 1.0
+	_grip.set_value_no_signal(1.25 if index == 0 else 1.0)
 
 func _apply_tuning() -> void:
 	if _profile_slot < 0:
@@ -172,7 +180,29 @@ func _apply_tuning() -> void:
 
 func _cycle_camera() -> void:
 	_camera_mode = (_camera_mode + 1) % 6
-	_camera.set_profile(Drive3DCameraProfile.preset(_camera_mode as Drive3DCameraProfile.Mode))
+	_select_camera(_camera_mode)
+
+func _select_camera(index: int) -> void:
+	_camera_mode = posmod(index, CAMERA_NAMES.size())
+	var profile: Drive3DCameraProfile = Drive3DCameraProfile.preset(_camera_mode as Drive3DCameraProfile.Mode)
+	var cockpit: bool = _camera_mode == int(Drive3DCameraProfile.Mode.COCKPIT)
+	if cockpit:
+		# Lab-specific driver eye inside the actual cabin. No world-space
+		# smoothing or transition through the opaque exterior geometry.
+		profile.mount_m = Vector3(-0.32, 0.55, 0.24)
+		profile.aim_m = Vector3(-0.32, 0.55, -8.0)
+		profile.damping_seconds = 0.0
+		profile.transition_seconds = 0.0
+		profile.look_ahead_seconds = 0.0
+		profile.avoid_collision = false
+	_camera.set_profile(profile)
+	Car.set_cockpit_view(_visual, cockpit)
+	_camera_label.text = "Camera: " + CAMERA_NAMES[_camera_mode]
+	# Switch immediately, even if paused. Keep the normal camera transition
+	# behavior for other modes unless leaving the interior.
+	if cockpit:
+		_camera.clear_target()
+		_camera.present_actor(actor, 0.0)
 
 func _draw_touch() -> void:
 	for action: StringName in _touch.regions:
@@ -298,7 +328,7 @@ func _present() -> void:
 	_camera.present_actor(actor, Drive3DContract.DELTA_SECONDS, host.clock.is_paused(), get_world_3d().direct_space_state)
 	_present_dashboard(state)
 	_telemetry.present_actor(actor)
-	_debug.visible = _show_debug
+	_debug.visible = _show_debug and _camera_mode != int(Drive3DCameraProfile.Mode.COCKPIT)
 	_lines.clear_surfaces()
 	_lines.surface_begin(Mesh.PRIMITIVE_LINES)
 	var com: Vector3 = state.pose * definition.center_of_mass_m
@@ -354,6 +384,7 @@ func _build_dashboard(canvas: CanvasLayer) -> void:
 	_lab_window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	_lab_window.size_changed.connect(_layout_dashboard)
 	var panel := PanelContainer.new()
+	_dashboard_panel = panel
 	panel.position = Vector2(8, 8)
 	canvas.add_child(panel)
 	var ui := VBoxContainer.new()
@@ -389,16 +420,35 @@ func _build_dashboard(canvas: CanvasLayer) -> void:
 	_button(quick, "Straight", _select_location.bind(3))
 	_button(quick, "Camera", _cycle_camera)
 	_button(quick, "Pause", func() -> void: _toggle_pause = true)
+	var camera_row := HBoxContainer.new()
+	ui.add_child(camera_row)
+	_camera_label.text = "Camera: Chase"
+	_camera_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	camera_row.add_child(_camera_label)
+	_button(camera_row, "Assists", _open_assists)
+	_assists_status.add_theme_font_size_override("font_size", 12)
+	ui.add_child(_assists_status)
 	canvas.add_child(_settings)
 	_settings.position = Vector2(335, 8)
-	_settings.size = Vector2(295, 205)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(285, 195)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_settings.add_child(scroll)
+	_settings.size = Vector2(295, 300)
+	_settings_tabs.custom_minimum_size = Vector2(285, 150)
+	_settings.add_child(_settings_tabs)
+	_setup_scroll.name = "Setup"
+	_setup_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_settings_tabs.add_child(_setup_scroll)
 	var settings := VBoxContainer.new()
 	settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(settings)
+	_setup_scroll.add_child(settings)
+	_assists_scroll.name = "Assists"
+	_assists_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_settings_tabs.add_child(_assists_scroll)
+	var assists := VBoxContainer.new()
+	assists.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_assists_scroll.add_child(assists)
+	var assistance_help := Label.new()
+	assistance_help.text = "Assists (on/off) · changes reset car"
+	assistance_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	assists.add_child(assistance_help)
 	var bar := HBoxContainer.new()
 	settings.add_child(bar)
 	for n: int in range(3):
@@ -409,6 +459,7 @@ func _build_dashboard(canvas: CanvasLayer) -> void:
 	_button(profiles, "Stunt", _select_profile.bind(1))
 	_automatic.text = "Automatic (off = manual)"
 	_automatic.button_pressed = true
+	_automatic.focus_mode = Control.FOCUS_NONE
 	settings.add_child(_automatic)
 	_brake_to_reverse.text = "Brake-to-reverse"
 	_brake_to_reverse.focus_mode = Control.FOCUS_NONE
@@ -424,12 +475,14 @@ func _build_dashboard(canvas: CanvasLayer) -> void:
 	_layout.add_item("RWD", Drive3DDrivetrainProfile.DriveLayout.REAR)
 	_layout.add_item("AWD", Drive3DDrivetrainProfile.DriveLayout.ALL)
 	_layout.select(1)
+	_layout.focus_mode = Control.FOCUS_NONE
 	settings.add_child(_layout)
 	for pair: Array in [[_tc, "Traction control"], [_stability, "Stability assistance"], [_abs, "ABS"], [_drift, "Drift assistance"]]:
 		var toggle := pair[0] as CheckButton
 		toggle.text = pair[1]
 		toggle.button_pressed = true
-		settings.add_child(toggle)
+		toggle.focus_mode = Control.FOCUS_NONE
+		assists.add_child(toggle)
 	_automatic.toggled.connect(func(_value: bool) -> void: _apply_tuning())
 	_layout.item_selected.connect(func(_value: int) -> void: _apply_tuning())
 	for toggle: CheckButton in [_tc, _stability, _abs, _drift]:
@@ -439,7 +492,8 @@ func _build_dashboard(canvas: CanvasLayer) -> void:
 	_grip.step = 0.05
 	_grip.value = definition.handling.tire_grip
 	_grip.prefix = "Grip "
-	settings.add_child(_grip)
+	assists.add_child(_grip)
+	_grip.value_changed.connect(func(_value: float) -> void: _apply_tuning())
 	_torque.min_value = 80.0
 	_torque.max_value = 500.0
 	_torque.step = 10.0
@@ -458,8 +512,23 @@ func _build_dashboard(canvas: CanvasLayer) -> void:
 	var help := Label.new()
 	help.text = "WASD / arrows · Space brake\n1/2/3 R/N/D · Q/E shift\nV debug · C camera · P pause"
 	settings.add_child(help)
-	settings.add_child(_telemetry)
-	settings.add_child(_hud)
+	var slip_heading := Label.new()
+	slip_heading.text = "Live tire slip: ratio / angle (deg)"
+	assists.add_child(slip_heading)
+	_slip_label.add_theme_font_size_override("font_size", 13)
+	_slip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	assists.add_child(_slip_label)
+	var telemetry_scroll := ScrollContainer.new()
+	telemetry_scroll.name = "Telemetry"
+	telemetry_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_settings_tabs.add_child(telemetry_scroll)
+	var telemetry_box := VBoxContainer.new()
+	telemetry_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	telemetry_scroll.add_child(telemetry_box)
+	_telemetry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_telemetry.add_theme_font_size_override("font_size", 12)
+	telemetry_box.add_child(_telemetry)
+	telemetry_box.add_child(_hud)
 	_hud.add_theme_font_size_override("font_size", 12)
 	_hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_settings.visible = true
@@ -472,7 +541,10 @@ func _layout_dashboard() -> void:
 	var target := Vector2i(390, 640) if portrait else Vector2i(640, 360)
 	if _lab_window.content_scale_size != target:
 		_lab_window.content_scale_size = target
-	_settings.position = Vector2(8, 250) if portrait else Vector2(335, 8)
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	var top: float = maxf(250.0, _dashboard_panel.position.y + _dashboard_panel.size.y + 8.0)
+	_settings.position = Vector2(8, top) if portrait else Vector2(335, 8)
+	_settings.size = Vector2(295, maxf(150.0, viewport_size.y - _settings.position.y - 8.0))
 
 func _exit_tree() -> void:
 	if is_instance_valid(_lab_window):
@@ -483,7 +555,18 @@ func _exit_tree() -> void:
 	_record_file = null
 
 func _toggle_settings() -> void:
-	_settings.visible = not _settings.visible
+	if _settings.visible and _settings_tabs.current_tab == 0:
+		_settings.visible = false
+	else:
+		_settings_tabs.current_tab = 0
+		_settings.visible = true
+
+func _open_assists() -> void:
+	if _settings.visible and _settings_tabs.current_tab == 1:
+		_settings.visible = false
+	else:
+		_settings_tabs.current_tab = 1
+		_settings.visible = true
 
 func _request_gear(request: Drive3DDrivingCommand.GearRequest) -> void:
 	_driver.request_gear(request)
@@ -505,6 +588,15 @@ func _present_dashboard(state: Drive3DVehicleState) -> void:
 	var data: Dictionary = backend.drivetrain_diagnostic()
 	if data.is_empty():
 		return
+	_assists_status.text = "TC %s · ABS %s · STAB %s · DRIFT %s" % [
+		"ON" if definition.handling.traction_assist > 0.0 else "OFF",
+		"ON" if definition.handling.brake_assist > 0.0 else "OFF",
+		"ON" if definition.handling.stability_assist > 0.0 else "OFF",
+		"ON" if _drift.button_pressed else "OFF"]
+	var slip_lines := PackedStringArray()
+	for wheel: Drive3DWheelState in state.wheels:
+		slip_lines.append("%s: %+.2f / %+.1f°" % [wheel.wheel_id, wheel.longitudinal_slip, rad_to_deg(wheel.lateral_slip_rad)] if wheel.grounded else "%s: AIR" % wheel.wheel_id)
+	_slip_label.text = "\n".join(slip_lines)
 	var gear: int = state.gear
 	_gear_label.text = "R" if gear < 0 else ("N" if gear == 0 else str(gear))
 	_dash.text = "%03.0f km/h  %s\n%s · %s" % [state.speed_m_s() * 3.6, "AUTO" if data["automatic"] else "MANUAL", "ARCADE" if _profile_index == 0 else "STUNT", _layout.get_item_text(_layout.selected)]

@@ -47,8 +47,19 @@ static func box(parent: Node3D, size: Vector3, position: Vector3, color: Color) 
 static func visual(value: Drive3DVehicleDefinition) -> Node3D:
 	var car := Node3D.new()
 	box(car, value.chassis_size_m, Vector3.ZERO, Color("#e25c36"))
-	box(car, Vector3(1.32, 0.42, 1.55), Vector3(0, 0.40, 0.20), Color("#324c62"))
-	box(car, Vector3(1.38, 0.10, 1.60), Vector3(0, 0.65, 0.20), Color("#e25c36"))
+	# The exterior cabin is opaque in this procedural fixture. Hide just
+	# those meshes in cockpit view, retaining the hood and interior dash.
+	var cabin := Node3D.new()
+	cabin.name = "ExteriorCabin"
+	car.add_child(cabin)
+	box(cabin, Vector3(1.32, 0.42, 1.55), Vector3(0, 0.40, 0.20), Color("#324c62"))
+	box(cabin, Vector3(1.38, 0.10, 1.60), Vector3(0, 0.65, 0.20), Color("#e25c36"))
+	var interior := Node3D.new()
+	interior.name = "CockpitInterior"
+	car.add_child(interior)
+	box(interior, Vector3(1.32, 0.12, 0.32), Vector3(0, 0.31, -0.43), Color("#263039"))
+	box(interior, Vector3(0.36, 0.08, 0.18), Vector3(-0.32, 0.40, -0.37), Color("#17212b"))
+	interior.visible = false
 	box(car, Vector3(1.70, 0.12, 0.18), Vector3(0, -0.10, -1.72), Color("#263039"))
 	box(car, Vector3(1.70, 0.12, 0.18), Vector3(0, -0.10, 1.72), Color("#263039"))
 	for side: float in [-1.0, 1.0]:
@@ -81,6 +92,11 @@ static func visual(value: Drive3DVehicleDefinition) -> Node3D:
 		hub.material_override = material(Color("#aab8bd"))
 		pivot.add_child(hub)
 	return car
+
+
+static func set_cockpit_view(car: Node3D, enabled: bool) -> void:
+	(car.get_node("ExteriorCabin") as Node3D).visible = not enabled
+	(car.get_node("CockpitInterior") as Node3D).visible = enabled
 
 
 static func update_visual(car: Node3D, value: Drive3DVehicleDefinition, state: Drive3DVehicleState) -> void:

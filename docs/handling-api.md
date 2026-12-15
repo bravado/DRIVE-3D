@@ -191,3 +191,27 @@ S brakes, E selects first after stopping. With option on hold S while moving
 forward, observe braking then reverse propulsion; hold W while reversing to
 stop and drive forward. Test both pedals and explicit neutral. The physical
 suite verifies both policies, direction guards and signed committed torque.
+
+## Driving Lab camera and assistance acceptance
+
+C cycles Chase, Cockpit, Hood, Top-down, Isometric and Trackside; the dashboard
+names the active camera. The lab cockpit has a fixed driver-eye mount inside
+the procedural cabin (no world-space damping or transition through the car).
+Only the opaque exterior cabin and debug lines are hidden in cockpit; the
+hood and a simple interior dashboard remain. Other modes restore the cabin.
+The reusable camera presets and their transition semantics are unchanged.
+
+Open Assists directly from the dashboard or select the Assists tab in Setup.
+All four assistance switches and tire grip are there; changing a switch or
+grip resets the vehicle at its selected test area. The dashboard reports
+configured ON/OFF status, not measured intervention. Live per-wheel slip
+ratio and slip angle in degrees are displayed in Assists; AIR means no contact.
+For TC use RWD, grip ~0.6, F6 and full-throttle cornering; compare excessive
+longitudinal slip with TC on/off. For ABS use F4 and hard braking from the same
+speed, compare magnitude of longitudinal slip (locked wheel near -1 in forward
+motion) and steering while braking. For stability use F5, repeat the same
+steering maneuver and compare lateral slip/yaw recovery; current assistance
+raises lateral tire response, not a full real-world ESC simulation. For drift
+use F6, hold handbrake while turning then release and compare rear lateral
+slip. Reset each run, keep other settings identical, and compare behavior
+rather than expecting universal shorter braking distances or higher speed.
