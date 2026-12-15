@@ -9,6 +9,9 @@ var _shift_ticks: int = 0
 var _shaft_rpm: float = 0.0
 var _driven_count: int = 0
 var _front_brakes: int = 0
+var engine_torque_nm: float = 0.0
+var limiter_active: bool = false
+var previous_gear: int = 1
 var _rear_brakes: int = 0
 
 func reset(definition: Drive3DVehicleDefinition) -> void:
@@ -18,6 +21,9 @@ func reset(definition: Drive3DVehicleDefinition) -> void:
 	rpm = profile.idle_rpm
 	_shift_ticks = 0
 	_shaft_rpm = 0.0
+	engine_torque_nm = 0.0
+	limiter_active = false
+	previous_gear = 1
 	_driven_count = 0
 	_front_brakes = 0
 	_rear_brakes = 0
@@ -40,10 +46,13 @@ func driven(wheel: Drive3DWheelDefinition) -> bool:
 		Drive3DDrivetrainProfile.DriveLayout.ALL: return true
 	return wheel.driven
 
-func ratio() -> float:
+func gear_ratio() -> float:
 	if gear == 0:
 		return 0.0
-	return (-profile.reverse_ratio if gear < 0 else profile.ratios[gear - 1]) * profile.final_drive
+	return -profile.reverse_ratio if gear < 0 else profile.ratios[gear - 1]
+
+func ratio() -> float:
+	return gear_ratio() * profile.final_drive
 
 func shaft_rpm(definition: Drive3DVehicleDefinition) -> float:
 	var total: float = 0.0
@@ -60,6 +69,7 @@ func update_rpm(definition: Drive3DVehicleDefinition, throttle: float, dt: float
 
 func prepare(definition: Drive3DVehicleDefinition, command: Drive3DDrivingCommand, speed: float, _dt: float) -> void:
 	_shift_ticks = maxi(0, _shift_ticks - 1)
+	previous_gear = gear
 	var next: int = gear
 	match command.gear_request:
 		Drive3DDrivingCommand.GearRequest.NEUTRAL: next = 0
@@ -73,24 +83,34 @@ func prepare(definition: Drive3DVehicleDefinition, command: Drive3DDrivingComman
 			if gear > 1: next = gear - 1
 		Drive3DDrivingCommand.GearRequest.NONE:
 			if profile.automatic and gear > 0 and _shift_ticks == 0:
-				if shaft_rpm(definition) > profile.upshift_rpm and gear < profile.ratios.size():
-					next += 1
-				elif shaft_rpm(definition) < profile.downshift_rpm and gear > 1:
-					next -= 1
+				var shaft: float = shaft_rpm(definition)
+				if shaft > profile.upshift_rpm and gear < profile.ratios.size():
+					if shaft * profile.ratios[gear] / profile.ratios[gear - 1] > profile.downshift_rpm:
+						next += 1
+				elif shaft < profile.downshift_rpm and gear > 1:
+					if shaft * profile.ratios[gear - 2] / profile.ratios[gear - 1] < profile.upshift_rpm:
+						next -= 1
 	if next != gear:
 		gear = next
 		_shift_ticks = 18
+		if gear != 0:
+			rpm = clampf(shaft_rpm(definition), profile.idle_rpm, profile.redline_rpm)
 	_shaft_rpm = shaft_rpm(definition)
+	var engine_speed: float = rpm if gear == 0 else maxf(rpm, _shaft_rpm)
+	var limiter_band: float = minf(300.0, (profile.redline_rpm - profile.upshift_rpm) * 0.5)
+	var limiter_factor: float = clampf((profile.redline_rpm - engine_speed) / limiter_band, 0.0, 1.0)
+	limiter_active = command.throttle > 0.0 and limiter_factor < 1.0
+	engine_torque_nm = command.throttle * (1.0 - command.brake) * definition.max_drive_torque_nm * profile.torque_factor(rpm) * limiter_factor
 
 func steering(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefinition, command: Drive3DDrivingCommand, speed: float) -> float:
 	var limit: float = profile.steering_speed_m_s / (1.0 + definition.handling.steering_assist)
 	return command.steering * definition.handling.max_steering_rad / (1.0 + absf(speed) / limit) if wheel.steerable else 0.0
 
-func drive_torque(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefinition, command: Drive3DDrivingCommand, slip: float) -> float:
-	if not driven(wheel) or rpm >= profile.redline_rpm or _shaft_rpm >= profile.redline_rpm:
+func drive_torque(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefinition, _command: Drive3DDrivingCommand, slip: float) -> float:
+	if not driven(wheel):
 		return 0.0
 	var tc: float = 1.0 - definition.handling.traction_assist * clampf((absf(slip) - 0.12) / 0.7, 0.0, 1.0)
-	return command.throttle * (1.0 - command.brake) * definition.max_drive_torque_nm * profile.torque_factor(rpm) * ratio() * tc / maxf(1.0, float(_driven_count))
+	return engine_torque_nm * ratio() * tc / maxf(1.0, float(_driven_count))
 
 func brake_torque(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefinition, command: Drive3DDrivingCommand, slip: float) -> float:
 	if not wheel.braked:

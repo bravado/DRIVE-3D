@@ -29,6 +29,8 @@ var _begin_count: int = 0
 var _completed_integrations: int = 0
 var _samples: Array[Dictionary] = []
 var _steering_speed: float = 0.0
+var _drive_diagnostic: Dictionary = {}
+var _wheel_torque_nm: float = 0.0
 
 
 func capabilities() -> Drive3DBackendCapabilities:
@@ -143,6 +145,8 @@ func reset_state(pose: Transform3D) -> Drive3DVehicleState:
 	_command = null
 	_steering_speed = 0.0
 	_drivetrain.reset(_definition)
+	_wheel_torque_nm = 0.0
+	_capture_drive_diagnostic()
 	_committed = initial_state(_definition, pose)
 	_committed.gear = _drivetrain.gear
 	_committed.engine_rpm = _drivetrain.rpm
@@ -179,6 +183,7 @@ func on_despawn() -> void:
 	_surface_exists = Callable()
 	_surface_properties = Callable()
 	_drivetrain = Drive3DDrivetrain.new()
+	_drive_diagnostic.clear()
 	_completed_integrations = 0
 
 
@@ -264,6 +269,7 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 	var angular: Vector3 = previous.angular_velocity_rad_s
 	var load_limit: float = _definition.mass_kg * 9.81 * 4.0
 	_drivetrain.prepare(_definition, command, previous.signed_forward_speed_m_s(), dt)
+	_wheel_torque_nm = 0.0
 	var drag: Vector3 = -linear * linear.length() * _drivetrain.profile.drag_n_per_speed_squared
 	if not drag.is_finite():
 		return _reject_step()
@@ -272,6 +278,7 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 	for i: int in range(_definition.wheels.size()):
 		var wheel: Drive3DWheelDefinition = _definition.wheels[i]
 		var drive: float = _drivetrain.drive_torque(_definition, wheel, command, previous.wheels[i].longitudinal_slip)
+		_wheel_torque_nm += drive
 		var brake: float = _drivetrain.brake_torque(_definition, wheel, command, previous.wheels[i].longitudinal_slip)
 		var contact: Dictionary = _contact(pose, wheel)
 		var sample: Dictionary = {"wheel_id": wheel.wheel_id,
@@ -371,6 +378,7 @@ func finish_step() -> Drive3DVehicleState:
 	if not result.is_valid_for(_definition, capabilities()):
 		return null
 	_committed = result.snapshot()
+	_capture_drive_diagnostic()
 	_completed_integrations += 1
 	return result
 
@@ -383,3 +391,24 @@ func force_samples() -> Array[Dictionary]:
 
 func completed_integrations() -> int:
 	return _completed_integrations
+
+## Detached data from the last successful physical integration or reset.
+## Wheel torque is the signed sum after TC, before tire reaction.
+func drivetrain_diagnostic() -> Dictionary:
+	return _drive_diagnostic.duplicate(true)
+
+func _capture_drive_diagnostic() -> void:
+	_drive_diagnostic = {
+		"gear": _drivetrain.gear,
+		"previous_gear": _drivetrain.previous_gear,
+		"rpm": _drivetrain.rpm,
+		"redline_rpm": _drivetrain.profile.redline_rpm,
+		"automatic": _drivetrain.profile.automatic,
+		"gear_ratio": _drivetrain.gear_ratio(),
+		"final_drive": _drivetrain.profile.final_drive,
+		"engine_torque_nm": _drivetrain.engine_torque_nm,
+		"wheel_torque_nm": _wheel_torque_nm,
+		"limiter_active": _drivetrain.limiter_active,
+		"throttle": _command.throttle if _command != null else 0.0,
+		"brake": _command.brake if _command != null else 0.0,
+	}

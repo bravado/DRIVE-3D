@@ -16,6 +16,23 @@ var _profile_slot: int = -1
 var _profile_index: int = 0
 var _actor_serial: int = 0
 var _actor_id: StringName = &"coupe"
+var _automatic := CheckButton.new()
+var _layout := OptionButton.new()
+var _tc := CheckButton.new()
+var _stability := CheckButton.new()
+var _abs := CheckButton.new()
+var _drift := CheckButton.new()
+var _dash := Label.new()
+var _gear_label := Label.new()
+var _tach := ProgressBar.new()
+var _pedals := Label.new()
+var _shift_label := Label.new()
+var _shift_until: int = 0
+var _settings := PanelContainer.new()
+var _record := CheckButton.new()
+var _record_tick: int = -1
+var _record_previous_speed: float = 0.0
+var _record_file: FileAccess
 var _grip := SpinBox.new()
 var _torque := SpinBox.new()
 var _touch_overlay := Control.new()
@@ -76,8 +93,8 @@ func _ready() -> void:
 	for x: float in [-22.0, 22.0]:
 		_pad(Vector3(0.5, 0.6, 55), Transform3D(Basis.IDENTITY, Vector3(x, 0.3, -12)),
 			Color("#c4bda9"), &"lab_ground")
-	_pad(Vector3(12, 1, 230), Transform3D(Basis.IDENTITY, Vector3(0, -0.5, -156)), Color("#4c565a"), &"lab_ground")
-	for i: int in range(22):
+	_pad(Vector3(18, 1, 3000), Transform3D(Basis.IDENTITY, Vector3(0, -0.5, -1540)), Color("#4c565a"), &"lab_ground")
+	for i: int in range(185):
 		Car.box(self, Vector3(0.14, 0.02, 2), Vector3(0, 0.02, -55 - i * 8), Color.WHITE)
 	_pad(Vector3(30, 1, 100), Transform3D(Basis.IDENTITY, Vector3(45, -0.5, -35)), Color("#4c565a"), &"lab_ground")
 	for i: int in range(10):
@@ -91,6 +108,7 @@ func _ready() -> void:
 	backend.host = host
 	backend.surface_exists = _surface_exists
 	backend.drivetrain_profile = Drive3DDrivetrainProfile.arcade()
+	backend.drivetrain_profile.layout = Drive3DDrivetrainProfile.DriveLayout.REAR
 	definition.handling.tire_grip = 1.25
 	definition.handling.traction_assist = 0.65
 	definition.handling.stability_assist = 0.65
@@ -114,77 +132,13 @@ func _ready() -> void:
 	_camera.far = 350.0
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
-	var panel := ColorRect.new()
-	panel.color = Color(0.025, 0.04, 0.06, 0.88)
-	panel.position = Vector2(12, 12)
-	panel.size = Vector2(680, 220)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	canvas.add_child(panel)
-	_hud.position = Vector2(12, 8)
-	_hud.add_theme_font_size_override("font_size", 17)
-	panel.add_child(_hud)
-	var ui := VBoxContainer.new()
-	ui.position = Vector2(12, 235)
-	canvas.add_child(ui)
-	var bar := HBoxContainer.new()
-	ui.add_child(bar)
-	for i: int in range(3):
-		var button := Button.new()
-		button.text = ["Keyboard", "Gamepad", "Touch"][i]
-		button.focus_mode = Control.FOCUS_NONE
-		button.pressed.connect(_select_source.bind(i))
-		bar.add_child(button)
-	for i: int in range(2):
-		var button := Button.new()
-		button.text = ["Arcade", "Stunt"][i]
-		button.focus_mode = Control.FOCUS_NONE
-		button.pressed.connect(_select_profile.bind(i))
-		bar.add_child(button)
-	var camera_button := Button.new()
-	camera_button.text = "Camera (C)"
-	camera_button.focus_mode = Control.FOCUS_NONE
-	camera_button.pressed.connect(_cycle_camera)
-	bar.add_child(camera_button)
-	var tuning := HBoxContainer.new()
-	ui.add_child(tuning)
-	var grip_label := Label.new()
-	grip_label.text = "Grip:"
-	tuning.add_child(grip_label)
-	_grip.min_value = 0.3
-	_grip.max_value = 2.0
-	_grip.step = 0.05
-	_grip.value = definition.handling.tire_grip
-	tuning.add_child(_grip)
-	var torque_label := Label.new()
-	torque_label.text = "Engine Nm:"
-	tuning.add_child(torque_label)
-	_torque.min_value = 80.0
-	_torque.max_value = 500.0
-	_torque.step = 10.0
-	_torque.value = definition.max_drive_torque_nm
-	tuning.add_child(_torque)
-	var apply := Button.new()
-	apply.text = "Apply tuning + respawn"
-	apply.focus_mode = Control.FOCUS_NONE
-	apply.pressed.connect(_apply_tuning)
-	tuning.add_child(apply)
-	var locations := OptionButton.new()
-	locations.focus_mode = Control.FOCUS_NONE
-	for name_text: String in ["Flat", "Slope", "Bumps", "Straight", "Slalom", "Drift"]:
-		locations.add_item(name_text)
-	locations.item_selected.connect(_select_location)
-	tuning.add_child(locations)
-	var reset_button := Button.new()
-	reset_button.text = "Reset"
-	reset_button.focus_mode = Control.FOCUS_NONE
-	reset_button.pressed.connect(_reset_location)
-	tuning.add_child(reset_button)
-	_telemetry.add_theme_font_size_override("font_size", 13)
-	_telemetry.add_theme_color_override("font_outline_color", Color.BLACK)
-	_telemetry.add_theme_constant_override("outline_size", 4)
-	ui.add_child(_telemetry)
+	_build_dashboard(canvas)
 	for action: StringName in [&"maneuver_left", &"maneuver_right", &"straight", &"u_turn"]:
 		_touch.regions.erase(action)
+	for action: StringName in [&"reverse", &"neutral", &"drive", &"shift_down", &"shift_up"]:
+		var region: Rect2 = _touch.regions[action]
+		region.position.y = 0.61
+		_touch.regions[action] = region
 	canvas.add_child(_touch_overlay)
 	_touch_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_touch_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -208,7 +162,8 @@ func _select_profile(index: int) -> void:
 	_grip.value = 1.25 if index == 0 else 1.0
 
 func _apply_tuning() -> void:
-	_profile_slot = _profile_index
+	if _profile_slot < 0:
+		_profile_slot = _profile_index
 
 func _cycle_camera() -> void:
 	_camera_mode = (_camera_mode + 1) % 6
@@ -226,10 +181,13 @@ func _respawn(index: int) -> void:
 	var next_definition: Drive3DVehicleDefinition = Car.definition()
 	next_definition.handling.tire_grip = _grip.value
 	next_definition.max_drive_torque_nm = _torque.value
-	next_definition.handling.traction_assist = 0.65 if index == 0 else 0.0
-	next_definition.handling.stability_assist = 0.65 if index == 0 else 0.0
-	next_definition.handling.brake_assist = 0.7 if index == 0 else 0.0
+	next_definition.handling.traction_assist = 0.65 if _tc.button_pressed else 0.0
+	next_definition.handling.stability_assist = 0.65 if _stability.button_pressed else 0.0
+	next_definition.handling.brake_assist = 0.7 if _abs.button_pressed else 0.0
 	var profile: Drive3DDrivetrainProfile = Drive3DDrivetrainProfile.arcade() if index == 0 else Drive3DDrivetrainProfile.stunt()
+	profile.automatic = _automatic.button_pressed
+	profile.layout = _layout.get_selected_id() as Drive3DDrivetrainProfile.DriveLayout
+	profile.drift_assist = 0.7 if _drift.button_pressed else 0.0
 	if not profile.is_valid() or not next_definition.validation_errors().is_empty():
 		return
 	host.clock.despawn(_actor_id)
@@ -239,6 +197,9 @@ func _respawn(index: int) -> void:
 	actor = host.clock.spawn(_actor_id, next_definition, backend, _driver, _spawn_poses[_last_spawn])
 	definition = next_definition
 	_profile_index = index
+	_record_tick = -1
+	_shift_until = 0
+	_shift_label.text = ""
 
 func _surface_exists(id: StringName) -> bool:
 	return id in [&"lab_ground", &"lab_slope", &"lab_bump"]
@@ -303,6 +264,9 @@ func _boundary(_tick: int, _ok: bool) -> void:
 		if actor.is_paused():
 			host.clock.pause_actor(_actor_id, false)
 		_last_spawn = _reset_slot
+		_record_tick = -1
+		_shift_until = 0
+		_shift_label.text = ""
 		_reset_slot = -1
 	if _toggle_pause:
 		host.clock.pause_actor(_actor_id, not actor.is_paused())
@@ -325,6 +289,7 @@ func _present() -> void:
 	var state: Drive3DVehicleState = actor.get_state()
 	Car.update_visual(_visual, definition, state)
 	_camera.present_actor(actor, Drive3DContract.DELTA_SECONDS, host.clock.is_paused(), get_world_3d().direct_space_state)
+	_present_dashboard(state)
 	_telemetry.present_actor(actor)
 	_debug.visible = _show_debug
 	_lines.clear_surfaces()
@@ -365,3 +330,152 @@ func _present() -> void:
 	_hud.text = text
 	if _touch_overlay.visible:
 		_touch_overlay.queue_redraw()
+
+func _button(parent: Control, title: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = title
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(42, 32)
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	return button
+
+func _build_dashboard(canvas: CanvasLayer) -> void:
+	get_window().content_scale_size = Vector2i(640, 360)
+	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	var panel := PanelContainer.new()
+	panel.position = Vector2(8, 8)
+	canvas.add_child(panel)
+	var ui := VBoxContainer.new()
+	panel.add_child(ui)
+	var headline := HBoxContainer.new()
+	ui.add_child(headline)
+	_gear_label.add_theme_font_size_override("font_size", 42)
+	_gear_label.custom_minimum_size.x = 65
+	headline.add_child(_gear_label)
+	_dash.add_theme_font_size_override("font_size", 20)
+	headline.add_child(_dash)
+	_tach.max_value = 6800.0
+	_tach.show_percentage = false
+	_tach.custom_minimum_size = Vector2(295, 18)
+	ui.add_child(_tach)
+	_pedals.add_theme_font_size_override("font_size", 15)
+	ui.add_child(_pedals)
+	_shift_label.add_theme_font_size_override("font_size", 15)
+	ui.add_child(_shift_label)
+	var gears := HBoxContainer.new()
+	ui.add_child(gears)
+	for entry: Array in [["R", Drive3DDrivingCommand.GearRequest.REVERSE], ["N", Drive3DDrivingCommand.GearRequest.NEUTRAL], ["D", Drive3DDrivingCommand.GearRequest.DRIVE], ["−", Drive3DDrivingCommand.GearRequest.SHIFT_DOWN], ["+", Drive3DDrivingCommand.GearRequest.SHIFT_UP]]:
+		_button(gears, entry[0], _request_gear.bind(entry[1]))
+	_button(gears, "Setup", _toggle_settings)
+	var quick := HBoxContainer.new()
+	ui.add_child(quick)
+	_button(quick, "Reset", _reset_location)
+	_button(quick, "Straight", _select_location.bind(3))
+	_button(quick, "Camera", _cycle_camera)
+	_button(quick, "Pause", func() -> void: _toggle_pause = true)
+	canvas.add_child(_settings)
+	_settings.position = Vector2(335, 8)
+	_settings.size = Vector2(295, 205)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(285, 195)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_settings.add_child(scroll)
+	var settings := VBoxContainer.new()
+	settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(settings)
+	var bar := HBoxContainer.new()
+	settings.add_child(bar)
+	for n: int in range(3):
+		_button(bar, ["Keys", "Pad", "Touch"][n], _select_source.bind(n))
+	var profiles := HBoxContainer.new()
+	settings.add_child(profiles)
+	_button(profiles, "Arcade", _select_profile.bind(0))
+	_button(profiles, "Stunt", _select_profile.bind(1))
+	_automatic.text = "Automatic (off = manual)"
+	_automatic.button_pressed = true
+	settings.add_child(_automatic)
+	_layout.add_item("FWD", Drive3DDrivetrainProfile.DriveLayout.FRONT)
+	_layout.add_item("RWD", Drive3DDrivetrainProfile.DriveLayout.REAR)
+	_layout.add_item("AWD", Drive3DDrivetrainProfile.DriveLayout.ALL)
+	_layout.select(1)
+	settings.add_child(_layout)
+	for pair: Array in [[_tc, "Traction control"], [_stability, "Stability assistance"], [_abs, "ABS"], [_drift, "Drift assistance"]]:
+		var toggle := pair[0] as CheckButton
+		toggle.text = pair[1]
+		toggle.button_pressed = true
+		settings.add_child(toggle)
+	_automatic.toggled.connect(func(_value: bool) -> void: _apply_tuning())
+	_layout.item_selected.connect(func(_value: int) -> void: _apply_tuning())
+	for toggle: CheckButton in [_tc, _stability, _abs, _drift]:
+		toggle.toggled.connect(func(_value: bool) -> void: _apply_tuning())
+	_grip.min_value = 0.3
+	_grip.max_value = 2.0
+	_grip.step = 0.05
+	_grip.value = definition.handling.tire_grip
+	_grip.prefix = "Grip "
+	settings.add_child(_grip)
+	_torque.min_value = 80.0
+	_torque.max_value = 500.0
+	_torque.step = 10.0
+	_torque.value = definition.max_drive_torque_nm
+	_torque.prefix = "Engine Nm "
+	settings.add_child(_torque)
+	_button(settings, "Apply tuning + reset", _apply_tuning)
+	var locations := OptionButton.new()
+	for name_text: String in ["Flat", "Slope", "Bumps", "Transmission straight", "Slalom", "Drift"]:
+		locations.add_item(name_text)
+	locations.item_selected.connect(_select_location)
+	settings.add_child(locations)
+	_record.text = "Record acceleration (CSV)"
+	_record.toggled.connect(_toggle_record)
+	settings.add_child(_record)
+	var help := Label.new()
+	help.text = "WASD / arrows · Space brake\n1/2/3 R/N/D · Q/E shift\nV debug · C camera · P pause"
+	settings.add_child(help)
+	settings.add_child(_telemetry)
+	settings.add_child(_hud)
+	_hud.add_theme_font_size_override("font_size", 12)
+	_hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_settings.visible = false
+
+func _toggle_settings() -> void:
+	_settings.visible = not _settings.visible
+
+func _request_gear(request: Drive3DDrivingCommand.GearRequest) -> void:
+	_driver.request_gear(request)
+
+func _toggle_record(enabled: bool) -> void:
+	_record_tick = -1
+	_record_file = null
+	if enabled:
+		_record_file = FileAccess.open("user://transmission.csv", FileAccess.WRITE)
+		if _record_file != null:
+			_record_file.store_line("tick,seconds,speed_m_s,rpm,gear,engine_nm,wheel_nm,accel_m_s2,throttle,brake,limiter")
+		else:
+			_record.set_pressed_no_signal(false)
+
+func _present_dashboard(state: Drive3DVehicleState) -> void:
+	var data: Dictionary = backend.drivetrain_diagnostic()
+	if data.is_empty():
+		return
+	var gear: int = state.gear
+	_gear_label.text = "R" if gear < 0 else ("N" if gear == 0 else str(gear))
+	_dash.text = "%03.0f km/h  %s\n%s · %s" % [state.speed_m_s() * 3.6, "AUTO" if data["automatic"] else "MANUAL", "ARCADE" if _profile_index == 0 else "STUNT", _layout.get_item_text(_layout.selected)]
+	_tach.max_value = float(data["redline_rpm"])
+	_tach.value = state.engine_rpm
+	_tach.modulate = Color.TOMATO if state.engine_rpm >= _tach.max_value - 300.0 else Color.WHITE
+	_pedals.text = "%4.0f RPM / %.0f REDLINE  %s\nT %3.0f%%   B %3.0f%%    %.2f × %.2f\nEngine %.0f Nm  Wheels %.0f Nm" % [state.engine_rpm, data["redline_rpm"], "LIMIT" if data["limiter_active"] else "", float(data["throttle"]) * 100.0, float(data["brake"]) * 100.0, data["gear_ratio"], data["final_drive"], data["engine_torque_nm"], data["wheel_torque_nm"]]
+	if data["gear"] != data["previous_gear"]:
+		_shift_until = state.tick + 45
+		_shift_label.text = "SHIFT %s → %s" % [str(data["previous_gear"]), _gear_label.text]
+	elif state.tick > _shift_until or _shift_label.text.is_empty():
+		_shift_label.text = "GEAR HELD"
+	if _record_file != null and state.tick != _record_tick:
+		var speed: float = state.signed_forward_speed_m_s()
+		var acceleration: float = (speed - _record_previous_speed) / Drive3DContract.DELTA_SECONDS if _record_tick >= 0 else 0.0
+		_record_file.store_line("%d,%.4f,%.5f,%.2f,%d,%.3f,%.3f,%.4f,%.3f,%.3f,%s" % [state.tick, state.tick * Drive3DContract.DELTA_SECONDS, speed, state.engine_rpm, gear, data["engine_torque_nm"], data["wheel_torque_nm"], acceleration, data["throttle"], data["brake"], str(data["limiter_active"])])
+		_record_previous_speed = speed
+		_record_tick = state.tick
+		if state.tick % 60 == 0:
+			_record_file.flush()
