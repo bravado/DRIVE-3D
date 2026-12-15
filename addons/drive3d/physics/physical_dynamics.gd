@@ -28,6 +28,7 @@ var _pending: bool = false
 var _begin_count: int = 0
 var _completed_integrations: int = 0
 var _samples: Array[Dictionary] = []
+var _steering_speed: float = 0.0
 
 
 func capabilities() -> Drive3DBackendCapabilities:
@@ -140,6 +141,7 @@ func reset_state(pose: Transform3D) -> Drive3DVehicleState:
 	_pending = false
 	_samples.clear()
 	_command = null
+	_steering_speed = 0.0
 	_drivetrain.reset(_definition)
 	_committed = initial_state(_definition, pose)
 	_committed.gear = _drivetrain.gear
@@ -229,7 +231,7 @@ func _point_velocity(pose: Transform3D, point: Vector3, linear: Vector3, angular
 
 
 func _steering(wheel: Drive3DWheelDefinition) -> float:
-	return _drivetrain.steering(_definition, wheel, _command, _committed.speed_m_s())
+	return _drivetrain.steering(_definition, wheel, _command, _steering_speed)
 
 
 func _material(id: StringName) -> Vector2:
@@ -255,6 +257,7 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 			or command == null or not command.is_valid()):
 		return _reject_step()
 	_command = command
+	_steering_speed = previous.speed_m_s()
 	_samples.clear()
 	var pose: Transform3D = previous.pose
 	var linear: Vector3 = previous.linear_velocity_m_s

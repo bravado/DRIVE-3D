@@ -6,6 +6,7 @@ var omega: PackedFloat64Array = PackedFloat64Array()
 var gear: int = 1
 var rpm: float = 0.0
 var _shift_ticks: int = 0
+var _shaft_rpm: float = 0.0
 var _driven_count: int = 0
 var _front_brakes: int = 0
 var _rear_brakes: int = 0
@@ -16,6 +17,7 @@ func reset(definition: Drive3DVehicleDefinition) -> void:
 	gear = 1
 	rpm = profile.idle_rpm
 	_shift_ticks = 0
+	_shaft_rpm = 0.0
 	_driven_count = 0
 	_front_brakes = 0
 	_rear_brakes = 0
@@ -56,7 +58,7 @@ func update_rpm(definition: Drive3DVehicleDefinition, throttle: float, dt: float
 		target = lerpf(profile.idle_rpm, profile.redline_rpm, throttle)
 	rpm = clampf(move_toward(rpm, target, 12000.0 * dt), profile.idle_rpm, profile.redline_rpm)
 
-func prepare(definition: Drive3DVehicleDefinition, command: Drive3DDrivingCommand, speed: float, dt: float) -> void:
+func prepare(definition: Drive3DVehicleDefinition, command: Drive3DDrivingCommand, speed: float, _dt: float) -> void:
 	_shift_ticks = maxi(0, _shift_ticks - 1)
 	var next: int = gear
 	match command.gear_request:
@@ -78,14 +80,14 @@ func prepare(definition: Drive3DVehicleDefinition, command: Drive3DDrivingComman
 	if next != gear:
 		gear = next
 		_shift_ticks = 18
-	update_rpm(definition, command.throttle, dt)
+	_shaft_rpm = shaft_rpm(definition)
 
 func steering(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefinition, command: Drive3DDrivingCommand, speed: float) -> float:
 	var limit: float = profile.steering_speed_m_s / (1.0 + definition.handling.steering_assist)
 	return command.steering * definition.handling.max_steering_rad / (1.0 + absf(speed) / limit) if wheel.steerable else 0.0
 
 func drive_torque(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefinition, command: Drive3DDrivingCommand, slip: float) -> float:
-	if not driven(wheel) or rpm >= profile.redline_rpm or shaft_rpm(definition) >= profile.redline_rpm:
+	if not driven(wheel) or rpm >= profile.redline_rpm or _shaft_rpm >= profile.redline_rpm:
 		return 0.0
 	var tc: float = 1.0 - definition.handling.traction_assist * clampf((absf(slip) - 0.12) / 0.7, 0.0, 1.0)
 	return command.throttle * (1.0 - command.brake) * definition.max_drive_torque_nm * profile.torque_factor(rpm) * ratio() * tc / maxf(1.0, float(_driven_count))
