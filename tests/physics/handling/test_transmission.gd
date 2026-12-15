@@ -144,7 +144,7 @@ func _run() -> void:
 	expect(host.clock.despawn(ID), "despawn manual")
 	driver.release_inputs()
 	backend.drivetrain_profile = Drive3DDrivetrainProfile.arcade()
-	actor = host.clock.spawn(ID, definition, backend, driver, start)
+	actor = host.clock.spawn(&"transmission_auto", definition, backend, driver, start)
 	if actor == null:
 		quit(1)
 		return

@@ -46,6 +46,11 @@ jobs:
           set -o pipefail
           mkdir -p build/evidence
           make smoke-web 2>&1 | tee build/evidence/browser.log
+      - name: Render Driving Lab transmission at desktop and mobile sizes
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          python3 tools/run_checked.py --log build/logs/transmission-graphics.log --marker DRIVE3D_TRANSMISSION_GRAPHICS_OK --timeout 90 -- xvfb-run -a -s '-screen 0 1600x1000x24' .toolchain/bin/godot --path . --script res://tools/capture_transmission.gd
       - name: Upload smoke evidence
         if: always()
         uses: actions/upload-artifact@v7

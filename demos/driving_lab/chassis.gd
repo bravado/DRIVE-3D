@@ -505,6 +505,10 @@ func _present_dashboard(state: Drive3DVehicleState) -> void:
 		_shift_label.text = "SHIFT %s → %s" % ["R" if prior < 0 else ("N" if prior == 0 else str(prior)), _gear_label.text]
 	elif state.tick > _shift_until or _shift_label.text.is_empty():
 		_shift_label.text = "GEAR HELD"
+	if actor.is_faulted():
+		_shift_label.text = "FAULT — Reset"
+	elif actor.is_paused():
+		_shift_label.text = "PAUSED"
 	if _record_file != null and state.tick != _record_tick:
 		var speed: float = state.signed_forward_speed_m_s()
 		var acceleration: float = (speed - _record_previous_speed) / Drive3DContract.DELTA_SECONDS if _record_tick >= 0 else 0.0
