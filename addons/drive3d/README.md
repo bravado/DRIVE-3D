@@ -5,6 +5,6 @@ demo scenes, autoloads, global InputMap actions, external repositories or
 native extensions are required. The optional editor plugin is currently a
 no-op; it need not be enabled for runtime use.
 
-D3-01 intentionally establishes only the installation boundary. D3-02
-defines the public typed contracts. Do not introduce placeholder physics,
-track or gameplay APIs in this milestone.
+Use the Drive3D-prefixed public types under core/ and vehicle/. See
+[API v1](API.md) for exact signatures, lifecycle, units and backend contracts.
+The mock backend is a contract fixture, not physical vehicle dynamics.
