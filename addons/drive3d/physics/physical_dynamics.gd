@@ -10,6 +10,11 @@ var wheel_mask: int = 1
 ## Callable(StringName) -> bool, e.g. track.surface(id) != null.
 ## Absent/invalid/unresolved metadata is always reported as unknown.
 var surface_exists: Callable
+## Optional Callable(StringName) -> Drive3DSurfaceDefinition; known IDs only.
+var surface_properties: Callable
+var drivetrain_profile := Drive3DDrivetrainProfile.new()
+var _surface_properties: Callable
+var _drivetrain := Drive3DDrivetrain.new()
 
 var _host: Drive3DPhysicsHost
 var _body: Drive3DChassisBody
@@ -31,7 +36,9 @@ func capabilities() -> Drive3DBackendCapabilities:
 	result.features = (Drive3DBackendCapabilities.Feature.WHEEL_CONTACT
 		| Drive3DBackendCapabilities.Feature.SUSPENSION
 		| Drive3DBackendCapabilities.Feature.AIRBORNE
-		| Drive3DBackendCapabilities.Feature.WHEEL_KINEMATICS)
+		| Drive3DBackendCapabilities.Feature.WHEEL_KINEMATICS
+		| Drive3DBackendCapabilities.Feature.DRIVETRAIN
+		| Drive3DBackendCapabilities.Feature.TIRE_SLIP)
 	return result
 
 
@@ -55,6 +62,8 @@ func configure(definition: Drive3DVehicleDefinition, _actor_id: StringName) -> b
 				or wheel.suspension_travel_m > 10.0 or wheel.spring_rate_n_per_m > 10000000.0
 				or wheel.damper_rate_ns_per_m > 1000000.0):
 			return false
+	if drivetrain_profile == null or not drivetrain_profile.is_valid() or definition.handling.tire_grip > 4.0:
+		return false
 	var body := Drive3DChassisBody.new()
 	body.top_level = true
 	body.freeze = true
@@ -66,7 +75,7 @@ func configure(definition: Drive3DVehicleDefinition, _actor_id: StringName) -> b
 	body.collision_mask = chassis_mask
 	body.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	body.angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
-	body.linear_damp = 0.05
+	body.linear_damp = 0.0
 	body.angular_damp = 0.1
 	if definition.collision_scene == null:
 		var shape := CollisionShape3D.new()
@@ -85,6 +94,9 @@ func configure(definition: Drive3DVehicleDefinition, _actor_id: StringName) -> b
 	_host = host
 	_wheel_mask = wheel_mask
 	_surface_exists = surface_exists
+	_surface_properties = surface_properties
+	_drivetrain.profile = drivetrain_profile.duplicate(true) as Drive3DDrivetrainProfile
+	_drivetrain.reset(definition)
 	_body = body
 	_host.add_child(_body)
 	return true
@@ -128,7 +140,10 @@ func reset_state(pose: Transform3D) -> Drive3DVehicleState:
 	_pending = false
 	_samples.clear()
 	_command = null
+	_drivetrain.reset(_definition)
 	_committed = initial_state(_definition, pose)
+	_committed.gear = _drivetrain.gear
+	_committed.engine_rpm = _drivetrain.rpm
 	return _committed.snapshot()
 
 
@@ -160,6 +175,8 @@ func on_despawn() -> void:
 	_committed = null
 	_command = null
 	_surface_exists = Callable()
+	_surface_properties = Callable()
+	_drivetrain = Drive3DDrivetrain.new()
 	_completed_integrations = 0
 
 
@@ -212,7 +229,15 @@ func _point_velocity(pose: Transform3D, point: Vector3, linear: Vector3, angular
 
 
 func _steering(wheel: Drive3DWheelDefinition) -> float:
-	return _command.steering * _definition.handling.max_steering_rad if wheel.steerable else 0.0
+	return _drivetrain.steering(_definition, wheel, _command, _committed.speed_m_s())
+
+
+func _material(id: StringName) -> Vector2:
+	if id != &"" and _surface_properties.is_valid():
+		var value: Variant = _surface_properties.call(id)
+		if value is Drive3DSurfaceDefinition and value.id == id and value.valid():
+			return Vector2(minf(value.grip_multiplier, 4.0), minf(value.rolling_resistance, 0.3))
+	return Vector2(1.0, _drivetrain.profile.rolling_resistance)
 
 
 func _reject_step() -> bool:
@@ -235,7 +260,16 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 	var linear: Vector3 = previous.linear_velocity_m_s
 	var angular: Vector3 = previous.angular_velocity_rad_s
 	var load_limit: float = _definition.mass_kg * 9.81 * 4.0
-	for wheel: Drive3DWheelDefinition in _definition.wheels:
+	_drivetrain.prepare(_definition, command, previous.signed_forward_speed_m_s(), dt)
+	var drag: Vector3 = -linear * linear.length() * _drivetrain.profile.drag_n_per_speed_squared
+	if not drag.is_finite():
+		return _reject_step()
+	# Bound drag so a single step cannot reverse translational motion.
+	drag = drag.limit_length(linear.length() * _definition.mass_kg / dt)
+	for i: int in range(_definition.wheels.size()):
+		var wheel: Drive3DWheelDefinition = _definition.wheels[i]
+		var drive: float = _drivetrain.drive_torque(_definition, wheel, command, previous.wheels[i].longitudinal_slip)
+		var brake: float = _drivetrain.brake_torque(_definition, wheel, command, previous.wheels[i].longitudinal_slip)
 		var contact: Dictionary = _contact(pose, wheel)
 		var sample: Dictionary = {"wheel_id": wheel.wheel_id,
 			"mount": pose * wheel.mount_position_m, "grounded": false,
@@ -254,15 +288,30 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 				return _reject_step()
 			var load_n: float = clampf(raw_load, 0.0, load_limit)
 			var suspension: Vector3 = normal * load_n
-			var forward: Vector3 = Drive3DProvisionalTraction.forward_axis(pose, normal, _steering(wheel))
-			var tangent: Vector3 = Drive3DProvisionalTraction.force(_definition, wheel,
-				command, forward, normal, velocity, load_n, dt)
+			var forward: Vector3 = Drive3DTireModel.forward_axis(pose, normal, _steering(wheel))
+			var right: Vector3 = forward.cross(normal).normalized()
+			var material: Vector2 = _material(contact["surface_id"])
+			var grip: float = minf(4.0, _definition.handling.tire_grip * material.x)
+			var lateral_scale: float = 1.0 + _definition.handling.stability_assist * 0.8
+			if not Drive3DDrivetrain.front(wheel):
+				lateral_scale *= 1.0 - _drivetrain.profile.drift_assist * command.handbrake * 0.75
+			var solved: Dictionary = Drive3DTireModel.solve(_drivetrain.profile, wheel.radius_m, _drivetrain.omega[i], drive, brake,
+				Vector2(velocity.dot(forward), velocity.dot(right)), load_n, grip, material.y, lateral_scale, dt)
+			var force_2d: Vector2 = solved["force"]
+			_drivetrain.omega[i] = solved["omega"]
+			var tangent: Vector3 = forward * force_2d.x + right * force_2d.y
+			sample["grip_limit_n"] = load_n * grip
 			if not suspension.is_finite() or not tangent.is_finite() or not (suspension + tangent).is_finite():
 				return _reject_step()
 			sample.merge(contact, true)
 			sample["grounded"] = true
 			sample["suspension_force_n"] = suspension
 			sample["tangent_force_n"] = tangent
+		else:
+			_drivetrain.omega[i] = move_toward(_drivetrain.omega[i] + drive * dt / _drivetrain.profile.wheel_inertia_kg_m2,
+				0.0, brake * dt / _drivetrain.profile.wheel_inertia_kg_m2)
+		if not is_finite(_drivetrain.omega[i]):
+			return _reject_step()
 		_samples.append(sample)
 	# Validate all forces before any are applied. Resume only here.
 	if _body.freeze:
@@ -276,6 +325,7 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 			var force: Vector3 = sample["suspension_force_n"] + sample["tangent_force_n"]
 			var point: Vector3 = sample["point"]
 			_body.apply_force(force, point - pose.origin)
+	_body.apply_central_force(drag)
 	_pending = true
 	return true
 
@@ -291,11 +341,15 @@ func finish_step() -> Drive3DVehicleState:
 	result.angular_velocity_rad_s = _body.angular_velocity
 	if not Drive3DContract.valid_pose(pose) or not result.linear_velocity_m_s.is_finite() or not result.angular_velocity_rad_s.is_finite():
 		return null
+	_drivetrain.update_rpm(_definition, _command.throttle, Drive3DContract.DELTA_SECONDS)
+	result.gear = _drivetrain.gear
+	result.engine_rpm = _drivetrain.rpm
 	# Re-query at synchronized post-step pose for authoritative contact state.
 	for i: int in range(_definition.wheels.size()):
 		var wheel: Drive3DWheelDefinition = _definition.wheels[i]
 		var entry: Drive3DWheelState = result.wheels[i]
 		entry.steering_angle_rad = _steering(wheel)
+		entry.angular_speed_rad_s = _drivetrain.omega[i]
 		var hit: Dictionary = _contact(pose, wheel)
 		if hit.is_empty():
 			continue
@@ -304,10 +358,12 @@ func finish_step() -> Drive3DVehicleState:
 		entry.contact_normal = hit["normal"]
 		entry.surface_id = hit["surface_id"]
 		entry.suspension_compression_m = hit["compression"]
-		var forward: Vector3 = Drive3DProvisionalTraction.forward_axis(pose, entry.contact_normal, entry.steering_angle_rad)
+		var forward: Vector3 = Drive3DTireModel.forward_axis(pose, entry.contact_normal, entry.steering_angle_rad)
 		var velocity: Vector3 = _point_velocity(pose, entry.contact_position_m,
 			result.linear_velocity_m_s, result.angular_velocity_rad_s)
-		entry.angular_speed_rad_s = velocity.dot(forward) / wheel.radius_m
+		var slip: Vector2 = Drive3DTireModel.slip(entry.angular_speed_rad_s, wheel.radius_m, velocity.dot(forward), velocity.dot(forward.cross(entry.contact_normal)))
+		entry.longitudinal_slip = slip.x
+		entry.lateral_slip_rad = slip.y
 		result.grounded = true
 	if not result.is_valid_for(_definition, capabilities()):
 		return null
