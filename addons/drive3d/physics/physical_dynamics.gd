@@ -141,7 +141,7 @@ func set_paused(value: bool) -> void:
 			_body.freeze = true
 			# Faults restore the last validated pose. Normal pause is already
 			# at this pose. Preserve the committed velocity for resume.
-			if _committed != null:
+			if _committed != null and _body.is_inside_tree():
 				_body.global_transform = _committed.pose
 			_body.linear_velocity = Vector3.ZERO
 			_body.angular_velocity = Vector3.ZERO
@@ -215,13 +215,20 @@ func _steering(wheel: Drive3DWheelDefinition) -> float:
 	return _command.steering * _definition.handling.max_steering_rad if wheel.steerable else 0.0
 
 
+func _reject_step() -> bool:
+	# A failed prepare must not leave an active rigid body integrating an
+	# unowned tick before the clock publishes its fault at finish.
+	set_paused(true)
+	return false
+
+
 func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 		tick: int, dt: float) -> bool:
 	if (not is_instance_valid(_host) or not _host.is_preparing(tick)
 			or not is_instance_valid(_body) or _paused or _pending
 			or not is_equal_approx(dt, Drive3DContract.DELTA_SECONDS)
 			or command == null or not command.is_valid()):
-		return false
+		return _reject_step()
 	_command = command
 	_samples.clear()
 	var pose: Transform3D = previous.pose
@@ -244,14 +251,14 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 			var rate: float = -mount_velocity.dot(normal) / normal.dot(pose.basis.y)
 			var raw_load: float = wheel.spring_rate_n_per_m * compression + wheel.damper_rate_ns_per_m * rate
 			if not is_finite(raw_load) or not velocity.is_finite():
-				return false
+				return _reject_step()
 			var load_n: float = clampf(raw_load, 0.0, load_limit)
 			var suspension: Vector3 = normal * load_n
 			var forward: Vector3 = Drive3DProvisionalTraction.forward_axis(pose, normal, _steering(wheel))
 			var tangent: Vector3 = Drive3DProvisionalTraction.force(_definition, wheel,
 				command, forward, normal, velocity, load_n, dt)
 			if not suspension.is_finite() or not tangent.is_finite() or not (suspension + tangent).is_finite():
-				return false
+				return _reject_step()
 			sample.merge(contact, true)
 			sample["grounded"] = true
 			sample["suspension_force_n"] = suspension
