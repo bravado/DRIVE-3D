@@ -21,8 +21,17 @@ def main():
             '[rendering]\nrenderer/rendering_method="gl_compatibility"\n'
             '[editor_plugins]\nenabled=PackedStringArray("res://addons/drive3d/plugin.cfg")\n',
             encoding="utf-8")
-        return run([args.godot, "--headless", "--path", directory, "--import"],
-                   ROOT / "build/logs/blank-addon.log")
+        if not run([args.godot, "--headless", "--path", directory, "--import"],
+                   ROOT / "build/logs/blank-addon.log"):
+            return False
+        # Only the public API consumer scripts are added after the blank import.
+        shutil.copytree(ROOT / "demos/contracts", project / "demos/contracts")
+        if not run([args.godot, "--headless", "--path", directory, "--import"],
+                   ROOT / "build/logs/consumer-import.log"):
+            return False
+        return run([args.godot, "--headless", "--path", directory, "--script",
+                    "res://demos/contracts/run.gd"],
+                   ROOT / "build/logs/consumer-run.log", "DRIVE3D_TEST_OK")
 
 
 if __name__ == "__main__":
