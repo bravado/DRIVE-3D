@@ -99,7 +99,7 @@ Original procedural low-poly eight-checkpoint ring uses provisional merged
 chassis and keyboard adapter, plus a scripted non-colliding mock pace car
 (no AI). Inspect starting grid, countdown, WASD steering/throttle/brake,
 space handbrake, checkpoint order, lap/sector timers, rank, two-lap finish,
-P pause, R restart. Drive clockwise in map view, follow gold checkpoints,
+P pause, R restart. Drive counterclockwise in map view, follow gold checkpoints,
 white start/finish. Mock pace car follows a fixed circle, not traffic or
 racing AI. Both cars share the host clock. For Web-specific graphical
 validation use a disposable checkout with the racing scene as main scene,
