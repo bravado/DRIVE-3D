@@ -5,4 +5,4 @@ extends Resource
 @export var path_id: StringName = &""
 
 func valid() -> bool:
-	return id != &"" and Drive3DTrackFrame.valid_pose(frame)
+	return Drive3DContract.valid_id(id) and (path_id == &"" or Drive3DContract.valid_id(path_id)) and Drive3DTrackFrame.valid_pose(frame)

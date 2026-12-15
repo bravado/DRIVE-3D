@@ -72,7 +72,7 @@ func validate() -> PackedStringArray:
 		var a: Drive3DTrackPath = ids.get(link.from_id)
 		var b: Drive3DTrackPath = ids.get(link.to_id)
 		var pair: Array = [link.from_id, link.to_id]
-		if a == null or b == null or link.maneuver == &"" or seen.has(pair):
+		if a == null or b == null or not Drive3DContract.valid_id(link.maneuver) or not Drive3DContract.valid_id(link.from_id) or not Drive3DContract.valid_id(link.to_id) or seen.has(pair):
 			errors.append("invalid or duplicate navigation link")
 		elif not Drive3DTrackFrame.continuous(a.spline.frames[-1], b.spline.frames[0]):
 			errors.append("discontinuous navigation link")

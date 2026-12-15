@@ -25,8 +25,8 @@ means any wheel in contact, not proximity to a track.
 ## Public types and fields
 
 Paths below relative to addons/drive3d. Resources are editor-authored
-definitions; runtime classes are RefCounted. IDs are nonempty trimmed
-StringName values (empty reserved for unknown/none). Stable IDs are assigned
+definitions; runtime classes are RefCounted. IDs are nonempty StringName values without leading or trailing whitespace
+(rejected, not silently trimmed) (empty reserved for unknown/none). Stable IDs are assigned
 by the caller, not node names or resource paths.
 
 | Class / path | Public fields / methods |
@@ -230,6 +230,8 @@ are owned by D3-07/08. Assisted path_id is opaque directed path ID and
 path_distance_m is nonnegative distance along that path. The core actor
 does not resolve track resources or require a graph. Track/game adapter
 publishes checkpoint observations after motion; core does not score them.
+
+Track validation uses the same `Drive3DContract.valid_id` and `valid_pose` helpers. See [combined integration API](../../docs/integration-api.md) for required/optional identifiers, collider metadata, world-frame conversion and acceptance gates.
 
 ## Consumer and validation
 

@@ -7,7 +7,7 @@ extends Resource
 @export var is_entry: bool = true
 
 func valid() -> bool:
-	return id != &"" and Drive3DTrackFrame.valid_pose(frame) and is_finite(width_m) and width_m > 0.0
+	return Drive3DContract.valid_id(id) and Drive3DTrackFrame.valid_pose(frame) and is_finite(width_m) and width_m > 0.0
 
 static func placement(exit_world: Transform3D, entry_local: Transform3D) -> Transform3D:
 	return exit_world * entry_local.affine_inverse()

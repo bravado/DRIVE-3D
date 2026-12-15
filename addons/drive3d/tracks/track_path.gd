@@ -8,4 +8,4 @@ extends Resource
 @export var airborne: bool = false
 
 func valid() -> bool:
-	return id != &"" and spline != null and spline.valid() and is_finite(width_m) and width_m > 0.0
+	return Drive3DContract.valid_id(id) and (surface_id == &"" or Drive3DContract.valid_id(surface_id)) and spline != null and spline.valid() and is_finite(width_m) and width_m > 0.0

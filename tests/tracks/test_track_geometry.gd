@@ -1,5 +1,6 @@
 extends SceneTree
 const Fixtures = preload("res://assets/track_pieces/fixtures.gd")
+const VehicleFixture = preload("res://tests/contracts/fixture.gd")
 var failures: int = 0
 
 func expect(condition: bool, message: String) -> void:
@@ -65,4 +66,30 @@ func _ray(world: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, hit: boo
 	var result: Dictionary = world.intersect_ray(query)
 	expect((not result.is_empty()) == hit, message)
 	if hit and not result.is_empty():
-		expect(Drive3DTrackBuilder.surface_id(result["collider"]) == &"asphalt", message + " surface")
+		var surface: StringName = Drive3DTrackBuilder.surface_id(result["collider"])
+		expect(surface == &"asphalt", message + " surface")
+		var clock := Drive3DSimulationClock.new()
+		var backend := VehicleFixture.OtherBackend.new()
+		backend.physical = true
+		var actor: Drive3DVehicleActor = clock.spawn(&"contact_car", VehicleFixture.definition(), backend)
+		if actor == null:
+			expect(false, message + " actor spawn")
+			return
+		if not clock.begin_tick():
+			expect(false, message + " begin tick")
+			clock.shutdown()
+			return
+		var wheel: Drive3DWheelState = backend.candidate.wheels[0]
+		wheel.surface_id = surface
+		wheel.contact_position_m = result["position"]
+		wheel.contact_normal = result["normal"]
+		expect(wheel.is_valid(), message + " wheel contract")
+		expect(clock.finish_tick(), message + " publish contact")
+		var published: Drive3DWheelState = actor.get_state().wheels[0]
+		expect(published.surface_id == surface and published.grounded and published.contact_normal.is_equal_approx(result["normal"]) and published.contact_position_m.is_equal_approx(result["position"]), message + " published world contact")
+		var saw_surface: bool = false
+		for event: Drive3DVehicleEvent in actor.drain_events():
+			if event.kind == Drive3DVehicleEvent.Kind.SURFACE_CHANGED and event.surface_id == surface:
+				saw_surface = true
+		expect(saw_surface, message + " surface event")
+		expect(clock.shutdown(), message + " shutdown")

@@ -56,7 +56,7 @@ func _configure_import(node: Node, default_surface: StringName, definition: Driv
 		if not (value is StringName or value is String):
 			return false
 		var id := StringName(value)
-		if definition.surface(id) == null:
+		if not Drive3DContract.valid_id(id) or definition.surface(id) == null:
 			return false
 		body.set_meta(SURFACE_META, id)
 		body.collision_layer = collision_layer
@@ -70,4 +70,7 @@ static func surface_id(collider: Object) -> StringName:
 	if not is_instance_valid(collider) or not collider.has_meta(SURFACE_META):
 		return &""
 	var value: Variant = collider.get_meta(SURFACE_META)
-	return StringName(value) if value is StringName or value is String else &""
+	if not (value is StringName or value is String):
+		return &""
+	var id := StringName(value)
+	return id if Drive3DContract.valid_id(id) else &""

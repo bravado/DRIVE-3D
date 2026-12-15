@@ -8,4 +8,4 @@ extends Resource
 @export var path_id: StringName = &""
 
 func valid() -> bool:
-	return id != &"" and Drive3DTrackFrame.valid_pose(frame) and is_finite(width_m) and width_m > 0.0 and is_finite(height_m) and height_m > 0.0
+	return Drive3DContract.valid_id(id) and (path_id == &"" or Drive3DContract.valid_id(path_id)) and Drive3DTrackFrame.valid_pose(frame) and is_finite(width_m) and width_m > 0.0 and is_finite(height_m) and height_m > 0.0

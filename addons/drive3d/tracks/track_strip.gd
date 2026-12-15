@@ -6,7 +6,7 @@ extends Resource
 @export var surface_id: StringName = &""
 
 func valid() -> bool:
-	return spline != null and spline.valid() and is_finite(width_m) and width_m > 0.0 and surface_id != &""
+	return spline != null and spline.valid() and is_finite(width_m) and width_m > 0.0 and Drive3DContract.valid_id(surface_id)
 
 func edge(index: int, side: float) -> Vector3:
 	var frame: Transform3D = spline.frames[index]

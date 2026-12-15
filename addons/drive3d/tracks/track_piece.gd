@@ -15,11 +15,11 @@ func socket(socket_id: StringName) -> Drive3DTrackSocket:
 	return null
 
 func valid() -> bool:
-	if id == &"" or not Drive3DTrackFrame.valid_pose(placement):
+	if not Drive3DContract.valid_id(id) or not Drive3DTrackFrame.valid_pose(placement):
 		return false
 	if strips.is_empty() and imported_scene == null:
 		return false
-	if imported_scene != null and imported_surface_id == &"":
+	if not (imported_surface_id == &"" or Drive3DContract.valid_id(imported_surface_id)) or (imported_scene != null and not Drive3DContract.valid_id(imported_surface_id)):
 		return false
 	var ids: Dictionary = {}
 	for item: Drive3DTrackSocket in sockets:

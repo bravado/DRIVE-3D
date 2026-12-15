@@ -23,11 +23,11 @@ func surface(surface_id: StringName) -> Drive3DSurfaceDefinition:
 	return null
 
 func _path_exists(path_id: StringName) -> bool:
-	return path_id == &"" or (graph != null and graph.path(path_id) != null)
+	return path_id == &"" or (Drive3DContract.valid_id(path_id) and graph != null and graph.path(path_id) != null)
 
 func validate() -> PackedStringArray:
 	var errors := PackedStringArray()
-	if id == &"" or schema_version != 1:
+	if not Drive3DContract.valid_id(id) or schema_version != 1:
 		errors.append("invalid track ID or schema")
 	var ids: Dictionary = {}
 	for item: Drive3DSurfaceDefinition in surfaces:

@@ -6,4 +6,4 @@ extends Resource
 @export var path_id: StringName = &""
 
 func valid() -> bool:
-	return id != &"" and spline != null and spline.valid()
+	return Drive3DContract.valid_id(id) and (path_id == &"" or Drive3DContract.valid_id(path_id)) and spline != null and spline.valid()

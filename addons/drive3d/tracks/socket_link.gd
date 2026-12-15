@@ -9,6 +9,10 @@ extends Resource
 func valid(a: Drive3DTrackPiece, b: Drive3DTrackPiece) -> bool:
 	if a == null or b == null:
 		return false
+	if not (Drive3DContract.valid_id(from_piece) and Drive3DContract.valid_id(from_socket) and Drive3DContract.valid_id(to_piece) and Drive3DContract.valid_id(to_socket)):
+		return false
+	if a.id != from_piece or b.id != to_piece:
+		return false
 	var exit_socket: Drive3DTrackSocket = a.socket(from_socket)
 	var entry: Drive3DTrackSocket = b.socket(to_socket)
 	if exit_socket == null or entry == null or exit_socket.is_entry or not entry.is_entry:

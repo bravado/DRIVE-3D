@@ -7,4 +7,7 @@ extends Resource
 @export var effects_tags: Array[StringName] = []
 
 func valid() -> bool:
-	return id != &"" and is_finite(grip_multiplier) and grip_multiplier >= 0.0 and is_finite(rolling_resistance) and rolling_resistance >= 0.0
+	for tag: StringName in effects_tags:
+		if not Drive3DContract.valid_id(tag):
+			return false
+	return Drive3DContract.valid_id(id) and is_finite(grip_multiplier) and grip_multiplier >= 0.0 and is_finite(rolling_resistance) and rolling_resistance >= 0.0
