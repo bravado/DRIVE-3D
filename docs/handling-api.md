@@ -162,3 +162,32 @@ wheel torque until speed settles near the lower gear limit. Upshift to
 restore the higher speed range. Protected policy retains SHIFT BLOCKED.
 The physical test measures the 2->1 full-throttle overspeed transition,
 settling, retention and upshift recovery. CSV includes governor diagnostics.
+
+## Reverse gear and optional directional pedals
+
+Explicit SHIFT_DOWN from first selects reverse, and SHIFT_UP from reverse
+selects first, only below 0.8 m/s absolute signed forward speed. Neutral is
+still selected explicitly via N; no implicit neutral step. Direction changes
+at speed remain blocked regardless of Arcade/Protected downshift policy.
+Automatic shifting never selects reverse on its own unless the independent
+brake_to_reverse option is enabled. It defaults off for all profiles and
+Driving Lab, preserving conventional W throttle / S brake in every gear.
+
+Enable Brake-to-reverse in Setup to use directional pedals: W requests
+forward motion, S requests reverse. In a forward gear S is service brake
+until near standstill, then engages R and becomes throttle. In reverse W
+brakes until near standstill, then engages first and becomes throttle.
+Simultaneous W/S always brakes without selecting a direction; handbrake
+prevents pedal-triggered direction changes. Neutral stays neutral until an
+explicit gear request. Explicit gear requests take precedence for that tick;
+with directional pedals enabled a subsequent held pedal can request a safe
+direction change. This is an intentional opt-in exception to manual gear
+retention at low speed. Raw controller commands remain unchanged; the backend
+resolves effective throttle/brake after gear selection, before torque and tire
+forces. Dashboard T/B and CSV effective fields report applied pedal demand.
+
+Manual acceptance: with option off stop in first, Q selects R, W reverses,
+S brakes, E selects first after stopping. With option on hold S while moving
+forward, observe braking then reverse propulsion; hold W while reversing to
+stop and drive forward. Test both pedals and explicit neutral. The physical
+suite verifies both policies, direction guards and signed committed torque.

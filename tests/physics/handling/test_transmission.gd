@@ -171,6 +171,36 @@ func arcade_downshift_test() -> void:
 	await wait_ticks(240, "arcade_upshift_recovery")
 	expect(actor.get_state().gear == 2 and actor.get_state().signed_forward_speed_m_s() > limit * 1.2, "upshift restores higher speed range")
 
+func directional_pedal_tests() -> void:
+	await wait_ticks(120)
+	driver.command.brake = 0.7
+	await wait_ticks(120, "brake_reverse")
+	var s: Drive3DVehicleState = actor.get_state()
+	var diag: Dictionary = backend.drivetrain_diagnostic()
+	expect(s.gear == -1 and s.signed_forward_speed_m_s() < -2.0, "brake pedal selects reverse and propels")
+	expect(float(diag["effective_throttle"]) > 0.6 and float(diag["effective_brake"]) == 0.0 and float(diag["wheel_torque_nm"]) < 0.0, "reverse pedal mapping and torque")
+	driver.command.brake = 0.0
+	driver.command.throttle = 1.0
+	await wait_ticks(1, "reverse_to_forward_brake")
+	expect(actor.get_state().gear == -1 and float(backend.drivetrain_diagnostic()["effective_brake"]) == 1.0, "forward pedal brakes moving reverse")
+	await wait_ticks(240, "forward_pedal")
+	expect(actor.get_state().gear > 0 and actor.get_state().signed_forward_speed_m_s() > 2.0, "forward pedal selects forward after stopping")
+	driver.command.throttle = 0.0
+	driver.command.brake = 1.0
+	await wait_ticks(1, "forward_to_reverse_brake")
+	expect(actor.get_state().gear > 0 and float(backend.drivetrain_diagnostic()["effective_brake"]) == 1.0, "brake pedal brakes moving forward")
+	await wait_ticks(300, "reverse_pedal_again")
+	expect(actor.get_state().gear == -1 and actor.get_state().signed_forward_speed_m_s() < -2.0, "held brake reverses after stopping")
+	driver.command.throttle = 1.0
+	await wait_ticks(1)
+	expect(float(backend.drivetrain_diagnostic()["effective_throttle"]) == 0.0 and float(backend.drivetrain_diagnostic()["effective_brake"]) == 1.0, "both pedals brake priority")
+	driver.command.gear_request = REQUEST.NEUTRAL
+	await wait_ticks(1)
+	driver.command.throttle = 0.0
+	await wait_ticks(120)
+	expect(actor.get_state().gear == 0 and absf(float(backend.drivetrain_diagnostic()["wheel_torque_nm"])) < 0.001, "explicit neutral stays neutral with brake")
+	print("D3-05 DIRECTIONAL PEDALS reverse_launch_m_s=%.4f final_gear=%d" % [s.signed_forward_speed_m_s(), actor.get_state().gear])
+
 func _run() -> void:
 	var world := Node3D.new()
 	root.add_child(world)
@@ -248,6 +278,21 @@ func _run() -> void:
 	await wait_ticks(1, "reject_reverse")
 	expect(actor.get_state().gear == 1, "reject reverse while moving forward")
 	await coast_tests()
+	await reset()
+	driver.command.gear_request = REQUEST.SHIFT_DOWN
+	await wait_ticks(1)
+	expect(actor.get_state().gear == -1, "first downshift selects reverse")
+	driver.command.brake = 1.0
+	await wait_ticks(120)
+	expect(actor.get_state().gear == -1 and actor.get_state().speed_m_s() < 0.5 and float(backend.drivetrain_diagnostic()["effective_throttle"]) == 0.0, "conventional reverse brake never propels")
+	driver.command.brake = 0.0
+	driver.command.gear_request = REQUEST.SHIFT_UP
+	await wait_ticks(1)
+	expect(actor.get_state().gear == 1, "reverse upshift selects first")
+	await reach_speed(8.0)
+	driver.command.gear_request = REQUEST.SHIFT_DOWN
+	await wait_ticks(1)
+	expect(actor.get_state().gear == 1 and bool(backend.drivetrain_diagnostic()["direction_blocked"]), "moving first-to-reverse blocked")
 	expect(host.clock.despawn(ID), "despawn manual")
 	driver.release_inputs()
 	backend.drivetrain_profile = Drive3DDrivetrainProfile.arcade()
@@ -272,6 +317,16 @@ func _run() -> void:
 	driver.command.brake = 1.0
 	await wait_ticks(600, "automatic_braking")
 	expect(actor.get_state().gear == 1 and actor.get_state().speed_m_s() < 1.0, "automatic downshift at stop")
+	expect(host.clock.despawn(&"transmission_auto"), "despawn auto")
+	driver.release_inputs()
+	backend.drivetrain_profile = Drive3DDrivetrainProfile.arcade()
+	backend.drivetrain_profile.automatic = false
+	backend.drivetrain_profile.brake_to_reverse = true
+	actor = host.clock.spawn(&"transmission_directional", definition, backend, driver, start)
+	if actor == null:
+		quit(1)
+		return
+	await directional_pedal_tests()
 	expect(host.shutdown(), "shutdown")
 	print("D3-05 SUMMARY launch_3s_m_s=", launch, " max_60s_m_s=", top)
 	if ok:

@@ -8,6 +8,9 @@ enum DownshiftPolicy { PROTECTED, ARCADE }
 @export var overspeed_braking_strength: float = 0.75
 @export var layout: DriveLayout = DriveLayout.AUTHORED
 @export var automatic: bool = true
+## Optional directional pedals: brake becomes reverse demand at a stop;
+## throttle becomes forward demand. Neutral remains explicitly selected.
+@export var brake_to_reverse: bool = false
 @export var ratios: PackedFloat32Array = PackedFloat32Array([3.2, 2.1, 1.45, 1.0, 0.78])
 @export var reverse_ratio: float = 3.0
 @export var final_drive: float = 3.4

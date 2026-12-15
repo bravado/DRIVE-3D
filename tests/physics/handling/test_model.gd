@@ -39,6 +39,23 @@ func _initialize() -> void:
 	ok = ok and stunt.engine_braking_factor(6000.0) > arcade.engine_braking_factor(6000.0)
 	stunt.engine_braking_strength = NAN
 	ok = ok and not stunt.is_valid()
+	# Directional controls are opt-in and do not mutate raw commands.
+	model.profile = Drive3DDrivetrainProfile.new()
+	model.profile.automatic = false
+	model.reset(definition)
+	command = Drive3DDrivingCommand.new()
+	command.gear_request = Drive3DDrivingCommand.GearRequest.SHIFT_DOWN
+	model.prepare(definition, command, 5.0, 1.0 / 60.0)
+	ok = ok and model.gear == 1 and model.direction_blocked
+	model.prepare(definition, command, 0.0, 1.0 / 60.0)
+	ok = ok and model.gear == -1
+	command.gear_request = Drive3DDrivingCommand.GearRequest.NONE
+	command.brake = 0.5
+	model.prepare(definition, command, 0.0, 1.0 / 60.0)
+	ok = ok and model.effective_brake == 0.5 and model.effective_throttle == 0.0
+	model.profile.brake_to_reverse = true
+	model.prepare(definition, command, 0.0, 1.0 / 60.0)
+	ok = ok and model.effective_throttle == 0.5 and model.effective_brake == 0.0 and command.brake == 0.5 and command.throttle == 0.0
 	var bad := Drive3DDrivetrainProfile.new()
 	bad.wheel_inertia_kg_m2 = NAN
 	ok = ok and not bad.is_valid()

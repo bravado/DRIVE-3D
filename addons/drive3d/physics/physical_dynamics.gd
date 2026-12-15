@@ -363,7 +363,7 @@ func finish_step() -> Drive3DVehicleState:
 	result.angular_velocity_rad_s = _body.angular_velocity
 	if not Drive3DContract.valid_pose(pose) or not result.linear_velocity_m_s.is_finite() or not result.angular_velocity_rad_s.is_finite():
 		return null
-	_drivetrain.update_rpm(_definition, _command.throttle, Drive3DContract.DELTA_SECONDS)
+	_drivetrain.update_rpm(_definition, _drivetrain.effective_throttle, Drive3DContract.DELTA_SECONDS)
 	result.gear = _drivetrain.gear
 	result.engine_rpm = _drivetrain.rpm
 	# Re-query at synchronized post-step pose for authoritative contact state.
@@ -417,6 +417,10 @@ func _capture_drive_diagnostic() -> void:
 		"rpm": _drivetrain.rpm,
 		"redline_rpm": _drivetrain.profile.redline_rpm,
 		"automatic": _drivetrain.profile.automatic,
+		"brake_to_reverse": _drivetrain.profile.brake_to_reverse,
+		"effective_throttle": _drivetrain.effective_throttle,
+		"effective_brake": _drivetrain.effective_brake,
+		"direction_blocked": _drivetrain.direction_blocked,
 		"gear_ratio": _drivetrain.gear_ratio(),
 		"final_drive": _drivetrain.profile.final_drive,
 		"engine_torque_nm": _drivetrain.engine_torque_nm,

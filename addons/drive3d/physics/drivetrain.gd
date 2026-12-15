@@ -19,6 +19,11 @@ var overspeed_active: bool = false
 var overspeed_braking_nm: float = 0.0
 var limiter_active: bool = false
 var previous_gear: int = 1
+var effective_throttle: float = 0.0
+var effective_brake: float = 0.0
+var direction_blocked: bool = false
+const DIRECTION_SPEED_M_S: float = 0.8
+const PEDAL_DIRECTION_THRESHOLD: float = 0.1
 var _rear_brakes: int = 0
 
 func reset(definition: Drive3DVehicleDefinition) -> void:
@@ -37,6 +42,9 @@ func reset(definition: Drive3DVehicleDefinition) -> void:
 	overspeed_braking_nm = 0.0
 	limiter_active = false
 	previous_gear = 1
+	effective_throttle = 0.0
+	effective_brake = 0.0
+	direction_blocked = false
 	_driven_count = 0
 	_front_brakes = 0
 	_rear_brakes = 0
@@ -110,24 +118,48 @@ func prepare(definition: Drive3DVehicleDefinition, command: Drive3DDrivingComman
 	previous_gear = gear
 	shift_rejected = false
 	projected_shift_rpm = 0.0
+	direction_blocked = false
 	var next: int = gear
 	match command.gear_request:
 		Drive3DDrivingCommand.GearRequest.NEUTRAL: next = 0
 		Drive3DDrivingCommand.GearRequest.REVERSE:
-			if absf(speed) < 0.8: next = -1
+			if gear == -1 or absf(speed) < DIRECTION_SPEED_M_S:
+				next = -1
+			else:
+				direction_blocked = true
 		Drive3DDrivingCommand.GearRequest.DRIVE:
-			if speed > -0.8:
+			if speed > -DIRECTION_SPEED_M_S:
 				next = maxi(1, gear)
 				# Re-engage from neutral in the lowest safe forward ratio.
 				if gear == 0:
 					while next < profile.ratios.size() and _projected_rpm(definition, next, speed) > profile.redline_rpm:
 						next += 1
+			else:
+				direction_blocked = true
 		Drive3DDrivingCommand.GearRequest.SHIFT_UP:
-			if gear > 0: next = mini(gear + 1, profile.ratios.size())
+			if gear > 0:
+				next = mini(gear + 1, profile.ratios.size())
+			elif gear < 0:
+				if absf(speed) < DIRECTION_SPEED_M_S:
+					next = 1
+				else:
+					direction_blocked = true
 		Drive3DDrivingCommand.GearRequest.SHIFT_DOWN:
-			if gear > 1: next = gear - 1
+			if gear > 1:
+				next = gear - 1
+			elif gear == 1:
+				if absf(speed) < DIRECTION_SPEED_M_S:
+					next = -1
+				else:
+					direction_blocked = true
 		Drive3DDrivingCommand.GearRequest.NONE:
-			if profile.automatic and gear > 0 and _shift_ticks == 0:
+			# Directional pedals request a direction only at near-rest, never
+			# from neutral, and never when both pedals or handbrake are held.
+			var reverse_intent: bool = command.brake >= PEDAL_DIRECTION_THRESHOLD and command.throttle <= 0.0 and command.handbrake <= 0.0
+			var forward_intent: bool = command.throttle >= PEDAL_DIRECTION_THRESHOLD and command.brake <= 0.0 and command.handbrake <= 0.0
+			if profile.brake_to_reverse and gear != 0 and absf(speed) < DIRECTION_SPEED_M_S and ((gear > 0 and reverse_intent) or (gear < 0 and forward_intent)):
+				next = -1 if reverse_intent else 1
+			elif profile.automatic and gear > 0 and _shift_ticks == 0:
 				var shaft: float = shaft_rpm(definition)
 				if shaft > profile.upshift_rpm and gear < profile.ratios.size():
 					if shaft * profile.ratios[gear] / profile.ratios[gear - 1] > profile.downshift_rpm:
@@ -146,6 +178,22 @@ func prepare(definition: Drive3DVehicleDefinition, command: Drive3DDrivingComman
 		_shift_ticks = 18
 		if gear != 0:
 			rpm = clampf(shaft_rpm(definition), profile.idle_rpm, profile.redline_rpm)
+	# Resolve pedal intent only after gear selection. Never mutate the raw
+	# DrivingCommand or bypass the physical brake solver.
+	effective_throttle = command.throttle
+	effective_brake = command.brake
+	if profile.brake_to_reverse and gear != 0:
+		if gear < 0:
+			effective_throttle = command.brake
+			effective_brake = command.throttle
+		# Both pressed = brake only, in either direction.
+		if command.throttle > 0.0 and command.brake > 0.0:
+			effective_throttle = 0.0
+			effective_brake = maxf(command.throttle, command.brake)
+		# If rolling opposite to the selected gear, brake before propelling.
+		if (gear < 0 and speed >= DIRECTION_SPEED_M_S) or (gear > 0 and speed <= -DIRECTION_SPEED_M_S):
+			effective_brake = maxf(effective_brake, effective_throttle)
+			effective_throttle = 0.0
 	_shaft_rpm = shaft_rpm(definition)
 	gear_speed_limit_m_s = speed_limit(definition)
 	# Independent of shaft slip and accelerator demand.
@@ -157,11 +205,11 @@ func prepare(definition: Drive3DVehicleDefinition, command: Drive3DDrivingComman
 	var limiter_factor: float = clampf((profile.redline_rpm - engine_speed) / limiter_band, 0.0, 1.0)
 	if profile.downshift_policy == Drive3DDrivetrainProfile.DownshiftPolicy.ARCADE and gear > 0:
 		limiter_factor = minf(limiter_factor, clampf((1.0 - road_fraction) / 0.025, 0.0, 1.0))
-	limiter_active = command.throttle > 0.0 and limiter_factor < 1.0
-	propulsion_torque_nm = command.throttle * (1.0 - command.brake) * definition.max_drive_torque_nm * profile.torque_factor(rpm) * limiter_factor
+	limiter_active = effective_throttle > 0.0 and limiter_factor < 1.0
+	propulsion_torque_nm = effective_throttle * (1.0 - effective_brake) * definition.max_drive_torque_nm * profile.torque_factor(rpm) * limiter_factor
 	# Use actual coupled shaft speed, not idle-clamped or neutral RPM.
 	# A disengaged or slow drivetrain cannot impose idle holding torque.
-	engine_braking_nm = 0.0 if gear == 0 else (1.0 - command.throttle) * definition.max_drive_torque_nm * profile.engine_braking_factor(_shaft_rpm)
+	engine_braking_nm = 0.0 if gear == 0 else (1.0 - effective_throttle) * definition.max_drive_torque_nm * profile.engine_braking_factor(_shaft_rpm)
 	engine_torque_nm = propulsion_torque_nm - engine_braking_nm - overspeed_braking_nm
 
 func steering(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefinition, command: Drive3DDrivingCommand, speed: float) -> float:
@@ -190,4 +238,4 @@ func brake_torque(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefin
 	var share: float = fraction / maxf(1.0, float(_front_brakes)) if front(wheel) else (1.0 - fraction) / maxf(1.0, float(_rear_brakes))
 	var abs_factor: float = 1.0 - definition.handling.brake_assist * 0.8 * clampf((absf(slip) - 0.15) / 0.65, 0.0, 1.0)
 	var hand: float = 0.0 if front(wheel) else command.handbrake * profile.handbrake_torque_nm
-	return command.brake * definition.max_brake_torque_nm * share * abs_factor + hand
+	return effective_brake * definition.max_brake_torque_nm * share * abs_factor + hand
