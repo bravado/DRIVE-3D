@@ -77,6 +77,15 @@ func _direction(request: Drive3DDrivingCommand.AssistedRequest) -> StringName:
 		Drive3DDrivingCommand.AssistedRequest.U_TURN: return &"u_turn"
 	return &""
 
+func _matches(maneuver: StringName, requested: StringName) -> bool:
+	if maneuver == requested:
+		return true
+	if requested == &"right":
+		return maneuver == &"exit_roundabout"
+	if requested == &"straight":
+		return maneuver == &"enter_roundabout" or maneuver == &"continue_roundabout"
+	return false
+
 func _successor(id: StringName) -> StringName:
 	var options: Array[StringName] = []
 	for candidate: StringName in graph.successors(id):
@@ -84,7 +93,7 @@ func _successor(id: StringName) -> StringName:
 			options.append(candidate)
 	if _pending != Drive3DDrivingCommand.AssistedRequest.NONE:
 		for candidate: StringName in options:
-			if graph.maneuver(id, candidate) == _direction(_pending):
+			if _matches(graph.maneuver(id, candidate), _direction(_pending)):
 				return candidate
 		# Unavailable explicit turn: stop at the seam, allow a new request.
 		return &""
@@ -92,7 +101,7 @@ func _successor(id: StringName) -> StringName:
 		var route: Array[StringName] = graph.route(id, destination)
 		return route[1] if route.size() > 1 else &""
 	for candidate: StringName in options:
-		if graph.maneuver(id, candidate) == &"straight":
+		if _matches(graph.maneuver(id, candidate), &"straight"):
 			return candidate
 	return options[0] if options.size() == 1 else &""
 
