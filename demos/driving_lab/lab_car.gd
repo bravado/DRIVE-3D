@@ -7,8 +7,8 @@ static func definition() -> Drive3DVehicleDefinition:
 	result.mass_kg = 1050.0
 	result.center_of_mass_m = Vector3(0, -0.10, 0)
 	result.chassis_size_m = Vector3(1.65, 0.45, 3.4)
-	result.max_drive_torque_nm = 700.0
-	result.max_brake_torque_nm = 1600.0
+	result.max_drive_torque_nm = 260.0
+	result.max_brake_torque_nm = 4200.0
 	result.handling.max_steering_rad = 0.48
 	for i: int in range(4):
 		var wheel := Drive3DWheelDefinition.new()

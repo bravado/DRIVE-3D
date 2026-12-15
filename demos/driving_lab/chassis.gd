@@ -17,6 +17,7 @@ var _profile_index: int = 0
 var _actor_serial: int = 0
 var _actor_id: StringName = &"coupe"
 var _grip := SpinBox.new()
+var _torque := SpinBox.new()
 var _touch_overlay := Control.new()
 var _telemetry := Drive3DTelemetryPanel.new()
 var _camera_mode: int = 0
@@ -90,6 +91,10 @@ func _ready() -> void:
 	backend.host = host
 	backend.surface_exists = _surface_exists
 	backend.drivetrain_profile = Drive3DDrivetrainProfile.arcade()
+	definition.handling.tire_grip = 1.25
+	definition.handling.traction_assist = 0.65
+	definition.handling.stability_assist = 0.65
+	definition.handling.brake_assist = 0.7
 	actor = host.clock.spawn(_actor_id, definition, backend, _driver, _spawn_poses[0])
 	_router.bind(_driver)
 	if actor == null:
@@ -150,11 +155,30 @@ func _ready() -> void:
 	_grip.step = 0.05
 	_grip.value = definition.handling.tire_grip
 	tuning.add_child(_grip)
+	var torque_label := Label.new()
+	torque_label.text = "Engine Nm:"
+	tuning.add_child(torque_label)
+	_torque.min_value = 80.0
+	_torque.max_value = 500.0
+	_torque.step = 10.0
+	_torque.value = definition.max_drive_torque_nm
+	tuning.add_child(_torque)
 	var apply := Button.new()
 	apply.text = "Apply tuning + respawn"
 	apply.focus_mode = Control.FOCUS_NONE
 	apply.pressed.connect(_apply_tuning)
 	tuning.add_child(apply)
+	var locations := OptionButton.new()
+	locations.focus_mode = Control.FOCUS_NONE
+	for name_text: String in ["Flat", "Slope", "Bumps", "Straight", "Slalom", "Drift"]:
+		locations.add_item(name_text)
+	locations.item_selected.connect(_select_location)
+	tuning.add_child(locations)
+	var reset_button := Button.new()
+	reset_button.text = "Reset"
+	reset_button.focus_mode = Control.FOCUS_NONE
+	reset_button.pressed.connect(_reset_location)
+	tuning.add_child(reset_button)
 	_telemetry.add_theme_font_size_override("font_size", 13)
 	_telemetry.add_theme_color_override("font_outline_color", Color.BLACK)
 	_telemetry.add_theme_constant_override("outline_size", 4)
@@ -169,6 +193,12 @@ func _ready() -> void:
 	host.tick_boundary.connect(_boundary)
 	_present()
 
+
+func _select_location(index: int) -> void:
+	_reset_slot = index
+
+func _reset_location() -> void:
+	_reset_slot = _last_spawn
 
 func _select_source(index: int) -> void:
 	_source_slot = index
@@ -195,6 +225,7 @@ func _draw_touch() -> void:
 func _respawn(index: int) -> void:
 	var next_definition: Drive3DVehicleDefinition = Car.definition()
 	next_definition.handling.tire_grip = _grip.value
+	next_definition.max_drive_torque_nm = _torque.value
 	next_definition.handling.traction_assist = 0.65 if index == 0 else 0.0
 	next_definition.handling.stability_assist = 0.65 if index == 0 else 0.0
 	next_definition.handling.brake_assist = 0.7 if index == 0 else 0.0
@@ -332,3 +363,5 @@ func _present() -> void:
 			"CONTACT" if entry.grounded else "AIR", entry.suspension_compression_m * 1000.0, load,
 			entry.surface_id]
 	_hud.text = text
+	if _touch_overlay.visible:
+		_touch_overlay.queue_redraw()
