@@ -24,6 +24,7 @@ func _run() -> void:
 			var start: Vector3 = b.placement * b.strips[0].edge(0, side)
 			expect(end.distance_to(start) < 0.001, "mesh seam")
 		expect(seam.valid(a, b), "full socket continuity")
+	_circuit()
 	var graph: Drive3DTrackGraph = track.graph
 	expect(graph.route(&"straight", &"hill") == [&"straight", &"curve", &"s_bend", &"hairpin", &"hill"], "route")
 	expect(graph.route(&"hill", &"straight").is_empty(), "no implicit reverse")
@@ -91,3 +92,23 @@ func _run() -> void:
 	if failures == 0:
 		print("DRIVE3D_TEST_OK")
 	quit(0 if failures == 0 else 1)
+
+func _circuit() -> void:
+	var circuit := Drive3DTrackDefinition.new()
+	circuit.id = &"closed_circuit"
+	var surface := Drive3DSurfaceDefinition.new()
+	surface.id = &"asphalt"
+	circuit.surfaces.append(surface)
+	circuit.graph = Drive3DTrackGraph.new()
+	var placement := Transform3D.IDENTITY
+	for i: int in range(4):
+		var id := StringName("quarter_%d" % i)
+		var piece: Drive3DTrackPiece = Fixtures.piece(id, &"curve", placement)
+		circuit.pieces.append(piece)
+		circuit.graph.paths.append(Fixtures.path(id, piece.strips[0].spline, placement))
+		var next_id := StringName("quarter_%d" % ((i + 1) % 4))
+		circuit.seams.append(Fixtures.seam(id, next_id))
+		circuit.graph.links.append(Fixtures.link(id, next_id))
+		placement = piece.placement * piece.socket(&"exit").frame
+	expect(circuit.validate().is_empty(), "four quarters close in full 3D")
+	expect(circuit.graph.route(&"quarter_3", &"quarter_1") == [&"quarter_3", &"quarter_0", &"quarter_1"], "closed circuit traversal")
