@@ -4,7 +4,7 @@
 
 A reusable, extensible 3D driving-game framework for Godot, inspired by 1990s arcade racers and track builders. Build original games in the spirit of Daytona USA, Stunts (4D Sports Driving), OutRun, Micro Machines and city-driving games without rewriting vehicle, track or control infrastructure.
 
-Status: planning baseline; no gameplay implementation yet. Development issues use stable D3 identifiers.
+Status: D3-01 bootstrap foundation; no gameplay implementation yet. Development issues use stable D3 identifiers.
 
 ## Product and first release
 
@@ -117,4 +117,4 @@ Driving Lab: original low-poly vehicle on a flat test pad with acceleration/brak
 
 ## Development status
 
-This initial commit is a specification, not an implemented or tested Godot project. See the [issue backlog](https://github.com/bravado/DRIVE-3D/issues) for implementation scopes and acceptance criteria.
+The project now has a minimal bootstrap scene and standalone addon boundary. See [development and validation](docs/development.md) for setup, test discovery, local commands and platform gates, and [provenance](docs/provenance.md) for references. No vehicle physics, track geometry or gameplay is implemented yet. See the [issue backlog](https://github.com/bravado/DRIVE-3D/issues) for implementation scopes and acceptance criteria.

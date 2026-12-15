@@ -1,0 +1,11 @@
+.godot/
+build/
+node_modules/
+.toolchain/
+__pycache__/
+*.pyc
+.export_credentials.cfg
+export_credentials.cfg
+*.keystore
+*.jks
+.DS_Store
