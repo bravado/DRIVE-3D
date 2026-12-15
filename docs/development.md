@@ -17,7 +17,10 @@ directory (default ~/.local/share/godot/export_templates/4.7.2.stable).
 For headless-only development use INSTALL_EXPORT_TEMPLATES=false make toolchain.
 Use GODOT=/absolute/path/to/godot for an existing official installation; install
 matching standard templates through Godot's template manager on other systems.
-No Mono/.NET, unpinned fallback or silent downgrade.
+No Mono/.NET, unpinned fallback or silent downgrade. The Web preset enables
+mobile VRAM compression; keep ETC2/ASTC import enabled in project settings.
+The import target marks generated build/ and node_modules/ directories with
+.gdignore so Godot does not scan generated exports or browser tooling assets.
 
     make run
     make editor

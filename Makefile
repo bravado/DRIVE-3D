@@ -22,6 +22,9 @@ version:
 	@set -euo pipefail; actual="$$("$(GODOT)" --headless --version)"; echo "$$actual"; [[ "$$actual" =~ ^4\.7\.2\.stable\.official\.[0-9a-f]+$$ ]]
 
 import: version
+	@mkdir -p build
+	@touch build/.gdignore
+	@if [ -d node_modules ]; then touch node_modules/.gdignore; fi
 	$(CHECKED) --log build/logs/import.log -- "$(GODOT)" --headless --path . --import
 
 test: import
