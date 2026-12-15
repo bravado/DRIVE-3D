@@ -14,6 +14,9 @@ var propulsion_torque_nm: float = 0.0
 var engine_braking_nm: float = 0.0
 var shift_rejected: bool = false
 var projected_shift_rpm: float = 0.0
+var gear_speed_limit_m_s: float = 0.0
+var overspeed_active: bool = false
+var overspeed_braking_nm: float = 0.0
 var limiter_active: bool = false
 var previous_gear: int = 1
 var _rear_brakes: int = 0
@@ -30,6 +33,8 @@ func reset(definition: Drive3DVehicleDefinition) -> void:
 	engine_braking_nm = 0.0
 	shift_rejected = false
 	projected_shift_rpm = 0.0
+	overspeed_active = false
+	overspeed_braking_nm = 0.0
 	limiter_active = false
 	previous_gear = 1
 	_driven_count = 0
@@ -43,6 +48,7 @@ func reset(definition: Drive3DVehicleDefinition) -> void:
 				_front_brakes += 1
 			else:
 				_rear_brakes += 1
+	gear_speed_limit_m_s = speed_limit(definition)
 
 static func front(wheel: Drive3DWheelDefinition) -> bool:
 	return wheel.mount_position_m.z < 0.0
@@ -83,6 +89,16 @@ func _projected_rpm(definition: Drive3DVehicleDefinition, candidate: int, speed:
 	var candidate_ratio: float = profile.reverse_ratio if candidate < 0 else profile.ratios[candidate - 1]
 	return maxf(_shaft_speed(definition), road_omega) * candidate_ratio * profile.final_drive * 60.0 / TAU
 
+## Rolling redline speed; zero means no coupled driven wheels.
+func speed_limit(definition: Drive3DVehicleDefinition) -> float:
+	if gear == 0 or _driven_count == 0:
+		return 0.0
+	var reciprocal: float = 0.0
+	for wheel: Drive3DWheelDefinition in definition.wheels:
+		if driven(wheel):
+			reciprocal += 1.0 / wheel.radius_m
+	return profile.redline_rpm * TAU / 60.0 / absf(ratio()) * float(_driven_count) / reciprocal
+
 func update_rpm(definition: Drive3DVehicleDefinition, throttle: float, dt: float) -> void:
 	var target: float = maxf(profile.idle_rpm, shaft_rpm(definition))
 	if gear == 0:
@@ -121,7 +137,8 @@ func prepare(definition: Drive3DVehicleDefinition, command: Drive3DDrivingComman
 						next -= 1
 	if next != gear and next != 0 and (gear <= 0 or (next > 0 and next < gear) or next < 0):
 		projected_shift_rpm = _projected_rpm(definition, next, speed)
-		if projected_shift_rpm > profile.redline_rpm:
+		var arcade_downshift: bool = profile.downshift_policy == Drive3DDrivetrainProfile.DownshiftPolicy.ARCADE and gear > 1 and next > 0 and next < gear and command.gear_request == Drive3DDrivingCommand.GearRequest.SHIFT_DOWN
+		if projected_shift_rpm > profile.redline_rpm and not arcade_downshift:
 			shift_rejected = true
 			next = gear
 	if next != gear:
@@ -130,15 +147,22 @@ func prepare(definition: Drive3DVehicleDefinition, command: Drive3DDrivingComman
 		if gear != 0:
 			rpm = clampf(shaft_rpm(definition), profile.idle_rpm, profile.redline_rpm)
 	_shaft_rpm = shaft_rpm(definition)
+	gear_speed_limit_m_s = speed_limit(definition)
+	# Independent of shaft slip and accelerator demand.
+	var road_fraction: float = absf(speed) / gear_speed_limit_m_s if gear_speed_limit_m_s > 0.0 else 0.0
+	overspeed_active = profile.downshift_policy == Drive3DDrivetrainProfile.DownshiftPolicy.ARCADE and gear > 0 and road_fraction > 1.0
+	overspeed_braking_nm = definition.max_drive_torque_nm * profile.overspeed_braking_strength * clampf((road_fraction - 1.0) / 0.08, 0.0, 1.0) if overspeed_active else 0.0
 	var engine_speed: float = rpm if gear == 0 else maxf(rpm, _shaft_rpm)
 	var limiter_band: float = minf(300.0, (profile.redline_rpm - profile.upshift_rpm) * 0.5)
 	var limiter_factor: float = clampf((profile.redline_rpm - engine_speed) / limiter_band, 0.0, 1.0)
+	if profile.downshift_policy == Drive3DDrivetrainProfile.DownshiftPolicy.ARCADE and gear > 0:
+		limiter_factor = minf(limiter_factor, clampf((1.0 - road_fraction) / 0.025, 0.0, 1.0))
 	limiter_active = command.throttle > 0.0 and limiter_factor < 1.0
 	propulsion_torque_nm = command.throttle * (1.0 - command.brake) * definition.max_drive_torque_nm * profile.torque_factor(rpm) * limiter_factor
 	# Use actual coupled shaft speed, not idle-clamped or neutral RPM.
 	# A disengaged or slow drivetrain cannot impose idle holding torque.
 	engine_braking_nm = 0.0 if gear == 0 else (1.0 - command.throttle) * definition.max_drive_torque_nm * profile.engine_braking_factor(_shaft_rpm)
-	engine_torque_nm = propulsion_torque_nm - engine_braking_nm
+	engine_torque_nm = propulsion_torque_nm - engine_braking_nm - overspeed_braking_nm
 
 func steering(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefinition, command: Drive3DDrivingCommand, speed: float) -> float:
 	var limit: float = profile.steering_speed_m_s / (1.0 + definition.handling.steering_assist)
@@ -155,7 +179,7 @@ func drive_torque(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefin
 func engine_brake_torque(wheel: Drive3DWheelDefinition) -> float:
 	if not driven(wheel):
 		return 0.0
-	return engine_braking_nm * absf(ratio()) / maxf(1.0, float(_driven_count))
+	return (engine_braking_nm + overspeed_braking_nm) * absf(ratio()) / maxf(1.0, float(_driven_count))
 
 func brake_torque(definition: Drive3DVehicleDefinition, wheel: Drive3DWheelDefinition, command: Drive3DDrivingCommand, slip: float) -> float:
 	if not wheel.braked:

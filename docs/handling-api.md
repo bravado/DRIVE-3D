@@ -138,3 +138,27 @@ select manual and Straight, accelerate to 50–55 km/h, release W and compare
 coast in second versus first (Q), then repeat in neutral (2). At ~97 km/h in
 second request first and observe SHIFT BLOCKED. Compare Arcade and Stunt
 without changing the transmission setting.
+
+## Arcade downshift and speed governor
+
+Downshift policy is independent of handling and transmission mode. Generic
+profiles default to PROTECTED, Arcade preset to ARCADE, Stunt to PROTECTED.
+Driving Lab defaults to Arcade downshift for both handling profiles, with
+Protected downshift available in Setup. A forward manual SHIFT_DOWN in ARCADE
+accepts even above redline; direction changes and neutral engagement retain
+existing guards. Automatic shift thresholds remain unchanged. The rolling
+road limit derives from redline, gear ratio, final drive and harmonic mean
+driven wheel radius. In ARCADE, propulsion tapers over the final 2.5% of this
+range and cuts above it; the shaft limiter also still applies. Overspeed
+passive braking ramps over 8% overspeed up to 75% peak engine torque even at
+full throttle. Tire contact/grip and gradients govern actual deceleration;
+no velocity clamp, mechanical damage or airborne braking force is applied.
+Actual attainable speed may be lower than the nominal gear limit.
+
+Manual acceptance: select Manual and Arcade downshift, use the straight,
+hold W, shift to second and accelerate past 100 km/h. Press Q without
+releasing W. First engages and GEAR LIMIT — SLOWING appears, with negative
+wheel torque until speed settles near the lower gear limit. Upshift to
+restore the higher speed range. Protected policy retains SHIFT BLOCKED.
+The physical test measures the 2->1 full-throttle overspeed transition,
+settling, retention and upshift recovery. CSV includes governor diagnostics.

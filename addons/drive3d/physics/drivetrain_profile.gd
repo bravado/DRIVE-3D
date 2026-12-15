@@ -2,6 +2,10 @@ class_name Drive3DDrivetrainProfile
 extends Resource
 ## Numeric physical tuning. The backend copies this resource on acquisition.
 enum DriveLayout { AUTHORED, FRONT, REAR, ALL }
+enum DownshiftPolicy { PROTECTED, ARCADE }
+@export var downshift_policy: DownshiftPolicy = DownshiftPolicy.PROTECTED
+## Peak overspeed drag as fraction of peak engine torque.
+@export var overspeed_braking_strength: float = 0.75
 @export var layout: DriveLayout = DriveLayout.AUTHORED
 @export var automatic: bool = true
 @export var ratios: PackedFloat32Array = PackedFloat32Array([3.2, 2.1, 1.45, 1.0, 0.78])
@@ -28,6 +32,8 @@ enum DriveLayout { AUTHORED, FRONT, REAR, ALL }
 @export var drift_assist: float = 0.0
 
 func is_valid() -> bool:
+	if downshift_policy < DownshiftPolicy.PROTECTED or downshift_policy > DownshiftPolicy.ARCADE or not _bounded(overspeed_braking_strength, 0.0, 1.5):
+		return false
 	if layout < 0 or layout > DriveLayout.ALL or ratios.is_empty() or ratios.size() > 12:
 		return false
 	for i: int in range(ratios.size()):
@@ -80,6 +86,7 @@ func engine_braking_factor(shaft_speed_rpm: float) -> float:
 
 static func arcade() -> Drive3DDrivetrainProfile:
 	var p := Drive3DDrivetrainProfile.new()
+	p.downshift_policy = DownshiftPolicy.ARCADE
 	p.drift_assist = 0.7
 	p.steering_speed_m_s = 14.0
 	return p

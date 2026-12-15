@@ -88,6 +88,7 @@ func coast_tests() -> void:
 			for n: int in range(1, gear):
 				driver.command.gear_request = REQUEST.SHIFT_UP
 				await wait_ticks(1)
+		await wait_ticks(1)
 		expect(actor.get_state().gear == gear, "coast gear selection")
 		var initial: Drive3DVehicleState = actor.get_state()
 		var sample: Dictionary = backend.drivetrain_diagnostic()
@@ -145,6 +146,30 @@ func coast_tests() -> void:
 	await wait_ticks(600)
 	expect(actor.get_state().signed_forward_speed_m_s() <= 0.1, "no reverse coast launch")
 	print("D3-05 COAST SUMMARY losses_m_s=", losses)
+
+func arcade_downshift_test() -> void:
+	await wait_ticks(120)
+	await reach_speed(15.0)
+	driver.command.gear_request = REQUEST.SHIFT_UP
+	await wait_ticks(1)
+	await reach_speed(29.0)
+	var before: Drive3DVehicleState = actor.get_state()
+	driver.command.gear_request = REQUEST.SHIFT_DOWN
+	await wait_ticks(1, "arcade_downshift_full_throttle")
+	var after: Drive3DVehicleState = actor.get_state()
+	var diag: Dictionary = backend.drivetrain_diagnostic()
+	var limit: float = diag["gear_speed_limit_m_s"]
+	expect(after.gear == 1 and not bool(diag["shift_rejected"]), "arcade downshift accepted above redline")
+	expect(bool(diag["overspeed_active"]) and float(diag["propulsion_engine_nm"]) == 0.0 and float(diag["wheel_torque_nm"]) < 0.0, "overspeed governor brakes even at full throttle")
+	expect(absf(after.signed_forward_speed_m_s() - before.signed_forward_speed_m_s()) < 0.5, "no instantaneous speed change")
+	await wait_ticks(360, "arcade_governor")
+	var final: Drive3DVehicleState = actor.get_state()
+	expect(final.gear == 1 and final.signed_forward_speed_m_s() <= limit + 0.2 and final.signed_forward_speed_m_s() >= limit * 0.85, "first gear governed speed reached and held")
+	print("D3-05 ARCADE DOWNSHIFT start_m_s=%.4f end_m_s=%.4f limit_m_s=%.4f throttle=%.1f" % [before.signed_forward_speed_m_s(), final.signed_forward_speed_m_s(), limit, driver.command.throttle])
+	driver.command.gear_request = REQUEST.SHIFT_UP
+	await wait_ticks(1)
+	await wait_ticks(240, "arcade_upshift_recovery")
+	expect(actor.get_state().gear == 2 and actor.get_state().signed_forward_speed_m_s() > limit * 1.2, "upshift restores higher speed range")
 
 func _run() -> void:
 	var world := Node3D.new()
@@ -224,6 +249,15 @@ func _run() -> void:
 	expect(actor.get_state().gear == 1, "reject reverse while moving forward")
 	await coast_tests()
 	expect(host.clock.despawn(ID), "despawn manual")
+	driver.release_inputs()
+	backend.drivetrain_profile = Drive3DDrivetrainProfile.arcade()
+	backend.drivetrain_profile.automatic = false
+	actor = host.clock.spawn(&"transmission_arcade_manual", definition, backend, driver, start)
+	if actor == null:
+		quit(1)
+		return
+	await arcade_downshift_test()
+	expect(host.clock.despawn(&"transmission_arcade_manual"), "despawn arcade manual")
 	driver.release_inputs()
 	backend.drivetrain_profile = Drive3DDrivetrainProfile.arcade()
 	actor = host.clock.spawn(&"transmission_auto", definition, backend, driver, start)
