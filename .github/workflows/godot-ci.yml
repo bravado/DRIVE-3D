@@ -1,0 +1,57 @@
+name: DRIVE-3D CI
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    name: CI / Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify and install editor
+        env:
+          INSTALL_EXPORT_TEMPLATES: 'false'
+        run: bash ci/install-godot.sh
+      - run: make check
+      - name: Upload regression evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: checks-logs
+          path: build/logs/
+          retention-days: 7
+  exports:
+    name: CI / Linux and Web
+    runs-on: ubuntu-24.04
+    needs: checks
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify and install editor and templates
+        run: bash ci/install-godot.sh
+      - name: Export and boot Linux
+        run: make smoke-native
+      - name: Install pinned Chromium test dependency
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps --only-shell chromium
+      - name: Export and boot non-threaded Web
+        run: |
+          set -o pipefail
+          mkdir -p build/evidence
+          make smoke-web 2>&1 | tee build/evidence/browser.log
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: export-smoke-evidence
+          path: |
+            build/logs/
+            build/evidence/
+          retention-days: 7
