@@ -26,6 +26,13 @@ static func definition() -> Drive3DVehicleDefinition:
 	return result
 
 
+# Presentation-only dimensions: the eye is comfortably below the roof
+# underside (0.60 m) and behind the instrument panel.
+const COCKPIT_EYE_M := Vector3(-0.30, 0.46, 0.34)
+const COCKPIT_AIM_M := Vector3(-0.30, 0.20, -8.0)
+const HOOD_EYE_M := Vector3(0.0, 0.38, -1.20)
+const HOOD_AIM_M := Vector3(0.0, 0.20, -9.0)
+
 static func material(color: Color) -> StandardMaterial3D:
 	var result := StandardMaterial3D.new()
 	result.albedo_color = color
@@ -57,8 +64,19 @@ static func visual(value: Drive3DVehicleDefinition) -> Node3D:
 	var interior := Node3D.new()
 	interior.name = "CockpitInterior"
 	car.add_child(interior)
-	box(interior, Vector3(1.32, 0.12, 0.32), Vector3(0, 0.31, -0.43), Color("#263039"))
-	box(interior, Vector3(0.36, 0.08, 0.18), Vector3(-0.32, 0.40, -0.37), Color("#17212b"))
+	# Low dashboard, instrument binnacle and steering rim are visible
+	# below the driver's forward sightline. No opaque windshield.
+	box(interior, Vector3(1.32, 0.12, 0.42), Vector3(0, 0.27, -0.44), Color("#263039"))
+	box(interior, Vector3(0.34, 0.08, 0.20), Vector3(-0.30, 0.34, -0.43), Color("#17212b"))
+	var steering := MeshInstance3D.new()
+	var rim := TorusMesh.new()
+	rim.inner_radius = 0.095
+	rim.outer_radius = 0.125
+	steering.mesh = rim
+	steering.rotation.x = PI / 2.0
+	steering.position = Vector3(-0.30, 0.28, -0.12)
+	steering.material_override = material(Color("#161a20"))
+	interior.add_child(steering)
 	interior.visible = false
 	box(car, Vector3(1.70, 0.12, 0.18), Vector3(0, -0.10, -1.72), Color("#263039"))
 	box(car, Vector3(1.70, 0.12, 0.18), Vector3(0, -0.10, 1.72), Color("#263039"))

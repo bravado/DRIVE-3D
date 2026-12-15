@@ -67,10 +67,13 @@ func _run() -> void:
 	lab._select_camera(1)
 	await lab.host.tick_boundary
 	ok = (await capture("transmission-cockpit")) and ok
-	var cockpit_ok: bool = lab._camera_label.text == "Camera: Cockpit" and lab._camera.global_position.distance_to(lab.actor.get_state().pose * lab._camera.get_profile().mount_m) < 0.001
+	var cockpit_ok: bool = lab._camera_label.text == "Camera: Cockpit" and lab._camera.global_position.distance_to(lab._visual.global_transform * lab._camera.get_profile().mount_m) < 0.001
 	print("D3-05 GRAPHICAL cockpit=", cockpit_ok)
 	ok = ok and cockpit_ok
-	lab._select_camera(0)
+	for mode: int in [2, 3, 4, 0]:
+		lab._select_camera(mode)
+		await lab.host.tick_boundary
+		ok = (await capture("transmission-camera-%d" % mode)) and ok
 	lab._open_assists()
 	await frames(4)
 	lab._assists_scroll.ensure_control_visible(lab._tc)
@@ -88,7 +91,12 @@ func _run() -> void:
 	root.size = Vector2i(390, 844)
 	await frames(8)
 	ok = (await capture("transmission-portrait")) and ok
-	ok = lab.host.shutdown() and ok
+	# Shutdown is a clock mutation, so use the host boundary instead of
+	# an arbitrary render frame with a pending physics step.
+	await lab.host.tick_boundary
+	var shutdown_ok: bool = lab.host.shutdown()
+	print("D3-05 GRAPHICAL shutdown=", shutdown_ok)
+	ok = shutdown_ok and ok
 	if ok:
 		print("DRIVE3D_TRANSMISSION_GRAPHICS_OK")
 	else:

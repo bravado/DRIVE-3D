@@ -50,6 +50,21 @@ func _run() -> void:
 		ok = ok and lab._camera.global_position.distance_to(target) < 0.001
 	ok = ok and lab._camera_label.text == "Camera: Cockpit"
 	ok = ok and not (lab._visual.get_node("ExteriorCabin") as Node3D).visible
+	# Camera eye is below roof underside, with visible interior.
+	ok = ok and lab._camera.get_profile().mount_m.y < 0.60
+	ok = ok and (lab._visual.get_node("CockpitInterior") as Node3D).visible
+	var tilted: Drive3DVehicleState = lab.actor.get_state().snapshot()
+	tilted.pose.basis = Basis(Vector3.RIGHT, 0.25) * Basis(Vector3.FORWARD, 0.2)
+	for mode: int in [0, 3, 4]:
+		lab._select_camera(mode)
+		var view: Drive3DVehicleState = lab._view_state(tilted)
+		ok = ok and view.pose.basis.y.is_equal_approx(Vector3.UP)
+		ok = ok and view.pose.origin.is_equal_approx(tilted.pose.origin)
+		ok = ok and lab._camera.get_profile().transition_seconds == 0.0
+		ok = ok and lab._camera.get_profile().damping_seconds == 0.0
+		ok = ok and (lab._visual.get_node("ExteriorCabin") as Node3D).visible
+	lab._select_camera(2)
+	ok = ok and lab._camera.global_position.distance_to(lab.actor.get_state().pose * lab._camera.get_profile().mount_m) < 0.001
 	lab._select_camera(0)
 	ok = ok and (lab._visual.get_node("ExteriorCabin") as Node3D).visible
 	lab._open_assists()

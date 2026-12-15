@@ -51,6 +51,15 @@ var _torque := SpinBox.new()
 var _touch_overlay := Control.new()
 var _telemetry := Drive3DTelemetryPanel.new()
 var _camera_mode: int = 0
+# Two committed presentation frames, never fed back into dynamics.
+var _render_previous: Drive3DVehicleState
+var _render_current: Drive3DVehicleState
+var _camera_previous := Transform3D.IDENTITY
+var _camera_current := Transform3D.IDENTITY
+var _fov_previous: float = 65.0
+var _fov_current: float = 65.0
+var _render_discontinuity: bool = true
+var _camera_heading: Vector3 = Vector3.FORWARD
 var _last_spawn: int = 0
 var _visual: Node3D
 var _camera := Drive3DVehicleCamera.new()
@@ -141,8 +150,8 @@ func _ready() -> void:
 	add_child(_debug)
 	add_child(_camera)
 	_camera.current = true
-	_camera.set_profile(Drive3DCameraProfile.preset(Drive3DCameraProfile.Mode.CHASE))
 	_camera.far = 350.0
+	_camera.near = 0.025
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 	_build_dashboard(canvas)
@@ -158,6 +167,7 @@ func _ready() -> void:
 	_touch_overlay.draw.connect(_draw_touch)
 	_touch_overlay.visible = false
 	host.tick_boundary.connect(_boundary)
+	_select_camera(0)
 	_present()
 
 
@@ -186,23 +196,79 @@ func _select_camera(index: int) -> void:
 	_camera_mode = posmod(index, CAMERA_NAMES.size())
 	var profile: Drive3DCameraProfile = Drive3DCameraProfile.preset(_camera_mode as Drive3DCameraProfile.Mode)
 	var cockpit: bool = _camera_mode == int(Drive3DCameraProfile.Mode.COCKPIT)
+	var hood: bool = _camera_mode == int(Drive3DCameraProfile.Mode.HOOD)
+	# Direct cuts between lab views. No fly-through or world-space lag.
+	# Render interpolation below smooths actual motion, not camera changes.
+	profile.damping_seconds = 0.0
+	profile.transition_seconds = 0.0
+	profile.look_ahead_seconds = 0.0
+	profile.speed_fov_deg_per_m_s = 0.0
+	# The lab has open viewing areas. Avoid repeated collision pull-in as
+	# the chassis passes nearby obstacles. Generic library avoidance stays.
+	profile.avoid_collision = false
 	if cockpit:
-		# Lab-specific driver eye inside the actual cabin. No world-space
-		# smoothing or transition through the opaque exterior geometry.
-		profile.mount_m = Vector3(-0.32, 0.55, 0.24)
-		profile.aim_m = Vector3(-0.32, 0.55, -8.0)
-		profile.damping_seconds = 0.0
-		profile.transition_seconds = 0.0
-		profile.look_ahead_seconds = 0.0
-		profile.avoid_collision = false
+		profile.mount_m = Car.COCKPIT_EYE_M
+		profile.aim_m = Car.COCKPIT_AIM_M
+		profile.base_fov_deg = 75.0
+	elif hood:
+		profile.mount_m = Car.HOOD_EYE_M
+		profile.aim_m = Car.HOOD_AIM_M
 	_camera.set_profile(profile)
 	Car.set_cockpit_view(_visual, cockpit)
 	_camera_label.text = "Camera: " + CAMERA_NAMES[_camera_mode]
-	# Switch immediately, even if paused. Keep the normal camera transition
-	# behavior for other modes unless leaving the interior.
-	if cockpit:
+	_render_discontinuity = true
+	_camera.clear_target()
+	# Also works when paused; no physics query in input callbacks.
+	_commit_view(actor.get_state())
+
+## External follow cameras track translation and heading, not suspension
+## pitch/roll. The cockpit/hood keep the full local vehicle frame.
+func _view_state(state: Drive3DVehicleState) -> Drive3DVehicleState:
+	if _camera_mode in [int(Drive3DCameraProfile.Mode.CHASE), int(Drive3DCameraProfile.Mode.TOP_DOWN), int(Drive3DCameraProfile.Mode.ISOMETRIC)]:
+		var result: Drive3DVehicleState = state.snapshot()
+		var forward: Vector3 = -state.pose.basis.z
+		forward.y = 0.0
+		if forward.length_squared() > 0.0001:
+			_camera_heading = forward.normalized()
+		result.pose = Transform3D(Basis.looking_at(_camera_heading, Vector3.UP), state.pose.origin)
+		return result
+	return state
+
+func _commit_view(state: Drive3DVehicleState) -> void:
+	var discontinuity: bool = _render_discontinuity or _render_current == null
+	if _render_current != null:
+		discontinuity = discontinuity or state.actor_id != _render_current.actor_id or state.generation != _render_current.generation or state.tick <= _render_current.tick
+	if discontinuity:
 		_camera.clear_target()
-		_camera.present_actor(actor, 0.0)
+	_camera.present(_view_state(state), actor.get_capabilities(), Drive3DContract.DELTA_SECONDS)
+	_render_previous = state if discontinuity else _render_current
+	_render_current = state
+	_camera_previous = _camera.global_transform if discontinuity else _camera_current
+	_camera_current = _camera.global_transform
+	_fov_previous = _camera.fov if discontinuity else _fov_current
+	_fov_current = _camera.fov
+	_render_discontinuity = false
+	Car.update_visual(_visual, definition, state)
+
+func _process(_delta: float) -> void:
+	if _render_current == null or _render_previous == null:
+		return
+	var alpha: float = clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
+	# Both car and camera use the same frame interval; camera and vehicle
+	# cannot race ahead of one another between physics updates.
+	var display: Drive3DVehicleState = _render_current.snapshot()
+	display.pose = _render_previous.pose.interpolate_with(_render_current.pose, alpha)
+	for i: int in range(display.wheels.size()):
+		display.wheels[i].suspension_compression_m = lerpf(_render_previous.wheels[i].suspension_compression_m, _render_current.wheels[i].suspension_compression_m, alpha)
+		display.wheels[i].steering_angle_rad = lerpf(_render_previous.wheels[i].steering_angle_rad, _render_current.wheels[i].steering_angle_rad, alpha)
+	Car.update_visual(_visual, definition, display)
+	if _camera_mode in [int(Drive3DCameraProfile.Mode.COCKPIT), int(Drive3DCameraProfile.Mode.HOOD)]:
+		var profile: Drive3DCameraProfile = _camera.get_profile()
+		var local_basis := Basis.looking_at((profile.aim_m - profile.mount_m).normalized(), Vector3.UP)
+		_camera.global_transform = display.pose * Transform3D(local_basis, profile.mount_m)
+	else:
+		_camera.global_transform = _camera_previous.interpolate_with(_camera_current, alpha)
+	_camera.fov = lerpf(_fov_previous, _fov_current, alpha)
 
 func _draw_touch() -> void:
 	for action: StringName in _touch.regions:
@@ -234,6 +300,7 @@ func _respawn(index: int) -> void:
 	actor = host.clock.spawn(_actor_id, next_definition, backend, _driver, _spawn_poses[_last_spawn])
 	definition = next_definition
 	_profile_index = index
+	_render_discontinuity = true
 	_record_tick = -1
 	_shift_until = 0
 	_shift_label.text = ""
@@ -301,6 +368,7 @@ func _boundary(_tick: int, _ok: bool) -> void:
 		if actor.is_paused():
 			host.clock.pause_actor(_actor_id, false)
 		_last_spawn = _reset_slot
+		_render_discontinuity = true
 		_record_tick = -1
 		_shift_until = 0
 		_shift_label.text = ""
@@ -324,8 +392,7 @@ func _line(start: Vector3, end: Vector3, color: Color) -> void:
 
 func _present() -> void:
 	var state: Drive3DVehicleState = actor.get_state()
-	Car.update_visual(_visual, definition, state)
-	_camera.present_actor(actor, Drive3DContract.DELTA_SECONDS, host.clock.is_paused(), get_world_3d().direct_space_state)
+	_commit_view(state)
 	_present_dashboard(state)
 	_telemetry.present_actor(actor)
 	_debug.visible = _show_debug and _camera_mode != int(Drive3DCameraProfile.Mode.COCKPIT)

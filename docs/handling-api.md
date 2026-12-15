@@ -215,3 +215,20 @@ raises lateral tire response, not a full real-world ESC simulation. For drift
 use F6, hold handbrake while turning then release and compare rear lateral
 slip. Reset each run, keep other settings identical, and compare behavior
 rather than expecting universal shorter braking distances or higher speed.
+
+### Stable lab camera views
+
+The lab uses direct cuts between all six camera modes, without fly-through,
+world-space tracking lag or speed-dependent zoom. External Chase, Isometric
+and Top-down follow vehicle translation and horizontal heading rather than
+suspension pitch/roll. Cockpit and Hood remain rigidly attached to the
+vehicle-local mount. The driver eye (y=0.46 m) sits below the roof underside
+(y=0.60 m); a low dashboard and steering rim provide interior reference.
+The lab uses paired committed snapshots to interpolate car and camera together
+at render time. Reset, pause, respawn and camera changes snap the presentation
+history. Neither physics state nor simulation timing is altered. Collision
+avoidance is disabled in the open lab camera profiles to prevent pull-in
+jumps; reusable camera defaults, transitions and collision avoidance remain
+available to other games. The regression checks camera attachment, level
+external view frames and zero transition lag. Graphical captures cover all
+reported camera modes and shutdown occurs at a physics boundary.
