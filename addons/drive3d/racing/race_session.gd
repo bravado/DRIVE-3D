@@ -69,7 +69,7 @@ func prepare(clock: Drive3DSimulationClock, config: Drive3DRaceDefinition,
 		var state: Drive3DVehicleState = actor.get_state()
 		if state.pose.origin.distance_to(config.grid_pose(i, root).origin) > 0.5:
 			return false
-		entries[id] = {"grid": i, "previous": state, "generation": state.generation,
+		entries[id] = {"grid": i, "grid_origin": state.pose.origin, "previous": state, "generation": state.generation,
 			"next": 0, "started": false, "laps": 0, "progress": 0,
 			"last_cross": 0.0, "lap_start": 0.0, "sector_start": 0.0,
 			"last_sector": -1.0, "last_lap": -1.0, "best_lap": -1.0,
@@ -181,10 +181,10 @@ func observe() -> bool:
 		if not advanced:
 			continue
 		var previous: Drive3DVehicleState = entry.previous
-		if running and not actor.is_paused() and current.tick == tick and previous.tick == tick - 1:
+		if running and not actor.is_paused() and current.tick == tick and previous.tick <= tick - 1:
 			_crossings(id, entry, previous, current)
 		# During countdown the host must hold entrants on their grid.
-		if counting and current.pose.origin.distance_to(previous.pose.origin) > 0.001:
+		if counting and current.pose.origin.distance_to(entry.grid_origin) > 0.001:
 			_retire(id, entry, &"false_start")
 			continue
 		entry.previous = current
@@ -274,6 +274,7 @@ func classification() -> Array[Dictionary]:
 	for id: StringName in _ids:
 		var row: Dictionary = _entries[id].duplicate(true)
 		row.erase("previous")
+		row.erase("grid_origin")
 		row["actor_id"] = id
 		var at: float = float(row.finish) if float(row.finish) >= 0.0 else _elapsed
 		if bool(row.retired):
