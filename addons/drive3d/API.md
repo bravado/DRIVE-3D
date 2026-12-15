@@ -217,7 +217,10 @@ no global causal ordering between distinct actors at the same tick.
 
 ## D3-07 surface and track seam
 
-Surface IDs are StringName, unknown/no contact empty. SurfaceDefinition
+D3-07 confirmed this seam in issue #7 (comment 7736188972).
+Surface IDs are StringName, unknown/no contact empty. The D3-07 builder
+publishes drive3d_surface_id collider metadata; D3-08 resolves it via
+TrackDefinition.surface(id) to Drive3DSurfaceDefinition. SurfaceDefinition
 (grip, rolling resistance, effects tags), collision metadata and graph
 records belong to D3-07/08 under world/ and tracks/. WheelState carries only
 the surface ID and world-space contact. Track socket frames must have full
