@@ -35,10 +35,11 @@ func _ready() -> void:
 	for gate: Drive3DTrackCheckpoint in definition.checkpoints:
 		var f: Transform3D = gate.frame
 		var x: Vector3 = f.basis.x * gate.width_m / 2.0
-		var y: Vector3 = f.basis.y * gate.height_m
-		_line(f.origin - x, f.origin - x + y, Color.YELLOW)
-		_line(f.origin + x, f.origin + x + y, Color.YELLOW)
+		var y: Vector3 = f.basis.y * gate.height_m / 2.0
+		_line(f.origin - x - y, f.origin - x + y, Color.YELLOW)
+		_line(f.origin + x - y, f.origin + x + y, Color.YELLOW)
 		_line(f.origin - x + y, f.origin + x + y, Color.YELLOW)
+		_line(f.origin - x - y, f.origin + x - y, Color.YELLOW)
 	_lines.surface_end()
 	_camera = $Camera3D
 	_set_view()

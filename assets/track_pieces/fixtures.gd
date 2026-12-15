@@ -116,6 +116,16 @@ static func definition() -> Drive3DTrackDefinition:
 	result.graph.paths.append(path(&"intersection", junction.strips[0].spline, junction.placement))
 	result.graph.paths.append(path(&"cross", junction.strips[1].spline, junction.placement))
 	result.graph.paths.append(path(&"bridge", bridge.strips[0].spline, bridge.placement))
+	# Two authored outgoing routes; no automatic link to the crossing arm/deck.
+	var fork_frame: Transform3D = junction.placement * junction.socket(&"exit").frame
+	var fork: Drive3DTrackPiece = piece(&"fork", &"straight", fork_frame)
+	var branch: Drive3DTrackPiece = piece(&"branch", &"curve", fork_frame)
+	result.pieces.append(fork)
+	result.pieces.append(branch)
+	result.graph.paths.append(path(&"fork", fork.strips[0].spline, fork.placement))
+	result.graph.paths.append(path(&"branch", branch.strips[0].spline, branch.placement))
+	result.graph.links.append(link(&"intersection", &"fork"))
+	result.graph.links.append(link(&"intersection", &"branch", &"right"))
 	# Explicit jump guide, with no geometry in the gap.
 	var takeoff: Drive3DTrackPiece = piece(&"takeoff", &"straight", Transform3D(Basis.IDENTITY, Vector3(-65, 0, 0)))
 	var landing: Drive3DTrackPiece = piece(&"landing", &"straight", Transform3D(Basis.IDENTITY, Vector3(-65, 0, -44)))
