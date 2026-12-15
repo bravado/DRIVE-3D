@@ -501,7 +501,7 @@ func _present_dashboard(state: Drive3DVehicleState) -> void:
 	_pedals.text = "%4.0f RPM / %.0f REDLINE  %s\nT %3.0f%%   B %3.0f%%    %.2f × %.2f\nEngine %.0f Nm  Wheels %.0f Nm" % [state.engine_rpm, data["redline_rpm"], "LIMIT" if data["limiter_active"] else "", float(data["throttle"]) * 100.0, float(data["brake"]) * 100.0, data["gear_ratio"], data["final_drive"], data["engine_torque_nm"], data["wheel_torque_nm"]]
 	if data["gear"] != data["previous_gear"]:
 		_shift_until = state.tick + 45
-			var prior: int = data["previous_gear"]
+		var prior: int = data["previous_gear"]
 		_shift_label.text = "SHIFT %s → %s" % ["R" if prior < 0 else ("N" if prior == 0 else str(prior)), _gear_label.text]
 	elif state.tick > _shift_until or _shift_label.text.is_empty():
 		_shift_label.text = "GEAR HELD"
