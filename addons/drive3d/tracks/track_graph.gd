@@ -23,7 +23,8 @@ func successors(id: StringName) -> Array[StringName]:
 	for link: Drive3DNavigationLink in links:
 		if link != null and link.from_id == id:
 			result.append(link.to_id)
-	result.sort()
+	# StringName default ordering is not lexicographic; compare strings explicitly.
+	result.sort_custom(func(a: StringName, b: StringName) -> bool: return String(a) < String(b))
 	return result
 
 func maneuver(from_id: StringName, to_id: StringName) -> StringName:
