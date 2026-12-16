@@ -170,6 +170,8 @@ func configure(definition: Drive3DVehicleDefinition, actor_id: StringName) -> bo
 			return false
 	if maximum_m_s < cruise_m_s or not _valid_adjacency():
 		return false
+	if traffic != null and not traffic.bind_graph(graph):
+		return false
 	_definition = definition
 	_id = actor_id
 	return true
@@ -272,6 +274,10 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 		var room: float = length - offset
 		if traffic != null:
 			room = minf(room, traffic.room(_id, id, offset, tick))
+			if not _changing_lane():
+				var intended: StringName = _successor(id)
+				if intended != &"":
+					room = minf(room, traffic.approach_room(_id, id, intended, offset, tick))
 		if _changing_lane():
 			room = minf(room, maxf(0.0, _lane_start + lane_change_distance_m - offset))
 			if traffic != null:
@@ -302,7 +308,7 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 		var direction: StringName = graph.maneuver(id, successor)
 		if direction not in [&"straight", &"left", &"right", &"u_turn", &"enter_roundabout", &"continue_roundabout", &"exit_roundabout"]:
 			direction = &"straight"
-		if direction not in [&"straight", &"continue_roundabout"]:
+		if direction not in [&"straight", &"continue_roundabout"] or _pending != Drive3DDrivingCommand.AssistedRequest.NONE:
 			_begin_maneuver(id, successor, direction, event_offset)
 		_observation(Drive3DVehicleEvent.Kind.LOGICAL_PATH_CHANGED, id, successor, direction, event_offset, _indicator, _indicator_since)
 		_next.path_id = successor
