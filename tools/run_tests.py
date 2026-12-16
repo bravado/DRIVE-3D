@@ -26,7 +26,10 @@ def main():
     for path in suites:
         rel = path.relative_to(ROOT).as_posix()
         print(f"RUN {rel}", flush=True)
-        if not run([args.godot, "--headless", "--path", str(ROOT),
+        # Fixed frame pacing runs the long physical transmission experiment
+        # faster than real time without changing the 60 Hz simulation delta.
+        pacing = ["--fixed-fps", "60"] if path.name == "test_transmission.gd" else []
+        if not run([args.godot, "--headless", *pacing, "--path", str(ROOT),
                     "--script", "res://" + rel],
                    ROOT / "build/logs/suites" / (rel + ".log"),
                    "DRIVE3D_TEST_OK", timeout=120):

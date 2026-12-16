@@ -17,3 +17,11 @@ Run make toolchain, make check (discovered suites, blank addon import and extern
 ## Remaining limitations
 
 No vehicle forces, physical integration/freeze scheduling, track editor, gameplay, AI, routing weights or collision-layer policy. Imported scenes are trusted; no arbitrary scene/script sandbox and no general validation of imported mesh transform fidelity. Root rigidity is a host obligation. Geometry does not weld intersections; airborne routes are not jump feasibility guarantees. Existing native/Web smoke runs exercise bootstrap, not manual Track Lab rendering; visually inspect Track Lab separately. No cross-platform physical determinism claim.
+
+## D3-05 material lookup
+
+PhysicalDynamics.surface_exists remains the authority for resolving collider IDs.
+Optionally provide surface_properties(id: StringName) -> Drive3DSurfaceDefinition,
+for example a callable returning track.surface(id). Invalid/mismatched/unknown
+resources fall back to neutral grip and profile rolling resistance. D3-08 owns
+actual surface catalog, collision and stunt recovery. See handling-api.md.

@@ -83,3 +83,8 @@ func release_inputs() -> void:
 	_gear = Drive3DDrivingCommand.GearRequest.NONE
 	_maneuver = Drive3DDrivingCommand.AssistedRequest.NONE
 	_last = Drive3DDrivingCommand.new()
+
+## Host UI uses the same one-shot accumulator as hardware adapters.
+func request_gear(value: Drive3DDrivingCommand.GearRequest) -> void:
+	if value >= Drive3DDrivingCommand.GearRequest.REVERSE and value <= Drive3DDrivingCommand.GearRequest.SHIFT_DOWN:
+		_gear = value
