@@ -63,6 +63,11 @@ jobs:
           trap 'mv project.godot.city-backup project.godot' EXIT
           sed -i 's|res://demos/bootstrap/main.tscn|res://demos/city_drive/main.tscn|' project.godot
           DRIVE3D_WEB_READY_MARKER=DRIVE3D_CITY_READY DRIVE3D_WEB_EVIDENCE_PREFIX=city-web make smoke-web 2>&1 | tee build/evidence/city-browser.log
+      - name: Render and complete Racing Lab with physical controls
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          python3 tools/run_checked.py --log build/logs/racing-graphics.log --marker DRIVE3D_RACING_GRAPHICS_OK --timeout 240 -- xvfb-run -a -s '-screen 0 1600x1000x24' .toolchain/bin/godot --audio-driver Dummy --fixed-fps 60 --path . --script res://tools/capture_racing.gd
       - name: Upload smoke evidence
         if: always()
         uses: actions/upload-artifact@v7
