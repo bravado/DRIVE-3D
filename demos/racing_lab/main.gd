@@ -268,8 +268,10 @@ func _build_dashboard() -> void:
 	column.add_child(settings)
 	mode_option.add_item("Arcade race")
 	mode_option.add_item("Time trial")
+	mode_option.select(0)
 	profile_option.add_item("Arcade")
 	profile_option.add_item("Stunt")
+	profile_option.select(0)
 	automatic.text = "Auto"
 	automatic.button_pressed = true
 	for control: Control in [mode_option, profile_option, automatic]:
@@ -280,6 +282,7 @@ func _build_dashboard() -> void:
 	source_option.add_item("Keyboard")
 	source_option.add_item("Gamepad")
 	source_option.add_item("Touch")
+	source_option.select(0)
 	source_option.focus_mode = Control.FOCUS_NONE
 	actions.add_child(source_option)
 	source_option.item_selected.connect(func(index: int) -> void: _source_requested = index)

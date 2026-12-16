@@ -157,6 +157,7 @@ func _retire(id: StringName, entry: Dictionary, reason: StringName) -> void:
 	entry.reason = reason
 	entry.retired_at = _elapsed
 	entry.previous = null
+	_invalidate_progress(entry)
 	_emit(Drive3DRaceEvent.Kind.RETIRED, id, &"", -1.0, 0.0, int(entry.laps), reason)
 
 ## Call once per committed tick and after lifecycle operations.
@@ -277,13 +278,13 @@ func _crossings(id: StringName, entry: Dictionary, previous: Drive3DVehicleState
 			_emit(Drive3DRaceEvent.Kind.TIME_EXTENDED, id, gate.id, at, gate.extension)
 
 	if float(entry.finish) < 0.0 and bool(entry.started):
-		_update_progress(entry, segment_origin, current)
+		_update_progress(id, entry, segment_origin, current)
 
 func _invalidate_progress(entry: Dictionary) -> void:
 	entry.sector_trusted = false
 	entry.sector_fraction = 0.0
 
-func _update_progress(entry: Dictionary, origin: Vector3, current: Drive3DVehicleState) -> void:
+func _update_progress(id: StringName, entry: Dictionary, origin: Vector3, current: Drive3DVehicleState) -> void:
 	if not bool(entry.sector_trusted) or not _lines.has(int(entry.next)):
 		return
 	var line: Dictionary = _lines[int(entry.next)]
@@ -305,6 +306,11 @@ func _update_progress(entry: Dictionary, origin: Vector3, current: Drive3DVehicl
 	if delta > 0.00001 and motion.dot(b.tangent) <= 0.0:
 		_invalidate_progress(entry)
 		return
+	if delta < -0.025 and not bool(entry.wrong_way):
+		entry.wrong_way = true
+		_emit(Drive3DRaceEvent.Kind.WRONG_WAY, id, &"", -1.0, 0.0, int(entry.laps), &"sector_reverse")
+	elif delta > 0.025:
+		entry.wrong_way = false
 	entry.sector_distance = float(b.distance)
 	entry.sector_fraction = clampf(float(b.distance) / float(b.length), 0.0, 0.999999)
 
