@@ -139,7 +139,7 @@ static func build(parent: Node3D) -> bool:
 		var t: float = float(i) / 120.0
 		var p := Vector3(155, 8 * sin(PI * t) * sin(PI * t), -30 - 45 * t)
 		var tangent := Vector3(0, 8 * PI * sin(TAU * t), -45)
-		var normal: Vector3 = Vector3.UP.rotated(tangent.normalized(), 0.85 * sin(TAU * t))
+		var normal: Vector3 = Vector3.UP.rotated(tangent.normalized(), 0.48 * sin(TAU * t))
 		twist.append(frame(p, tangent, normal))
 	ok = ribbon(parent, &"twisted_hill", twist, 10) and ok
 	lane(parent, &"hill_exit", &"asphalt", 155, 10, -75, -150)

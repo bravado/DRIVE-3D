@@ -212,3 +212,14 @@ All six measured surfaces passed at cfc5cb5a: 3 s acceleration speeds
 gravel 9.802/3.129, dirt 11.705/2.803, grass 5.221/5.137,
 sand 2.803/5.573, low_grip 2.094/13.699. Excluded-barrier traversal
 passed with zero barrier events, final z=-94.309 m, speed 29.109 m/s.
+
+Head 89d116bf (CI 49695238050) measured the complete banked corner:
+323 grounded ticks, 0.551 m maximum radial error, exit reached. The 0.85 rad
+(49 degree) alternating hill bank was not traversable with the stock coupe
+at the tested speed; it slid off and overturned before the second bank.
+The normal hill now has 0.48 rad (27.5 degree) alternating banking with the
+same 8 m height, length and required trajectory/contact acceptance. A separate
+steep-bank stress fixture retains 0.85 rad and introduces a physical low
+chassis curb to investigate actual impact followed by rollover and recovery.
+The previous one-sided ramp only produced min up=0.983, roll rate 2.124 rad/s
+and 332.176 N s impulse, not a rollover. New stress fixture is unverified.
