@@ -29,8 +29,9 @@ func finish_step() -> Drive3DVehicleState:
 	return null
 
 
-## Optional contact observations since begin_step. Only COLLISION is accepted
-## from backends; actor derives transitions and stamps event identity.
+## Optional observations since begin_step. COLLISION is accepted from capable
+## physical backends; typed logical observations from assisted graph backends.
+## Actor validates and stamps identity only after successful state commit.
 func take_events() -> Array[Drive3DVehicleEvent]:
 	return []
 

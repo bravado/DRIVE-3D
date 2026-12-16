@@ -184,6 +184,7 @@ func _begin(tick: int) -> void:
 			command = sampled.normalized()
 	if _caps.kind != Drive3DBackendCapabilities.Kind.ASSISTED:
 		command.assisted_request = Drive3DDrivingCommand.AssistedRequest.NONE
+		command.assisted_intents.clear()
 	_prepared = _backend.begin_step(command, get_state(), tick, Drive3DContract.DELTA_SECONDS)
 
 
@@ -227,6 +228,19 @@ func _finish(tick: int) -> bool:
 			var event: Drive3DVehicleEvent = _emit(observation.kind, tick, observation.subject_id)
 			event.position_m = observation.position_m
 			event.impulse_ns = observation.impulse_ns
+	if _caps.kind == Drive3DBackendCapabilities.Kind.ASSISTED and _caps.supports(Drive3DBackendCapabilities.Feature.GRAPH_POSITION):
+		var last_offset: float = 0.0
+		for observation: Drive3DVehicleEvent in observations:
+			if observation == null or not observation.is_valid_logical(tick) or observation.offset_s < last_offset:
+				continue
+			last_offset = observation.offset_s
+			var logical: Drive3DVehicleEvent = _emit(observation.kind, tick, observation.subject_id)
+			logical.offset_s = observation.offset_s
+			logical.from_path_id = observation.from_path_id
+			logical.to_path_id = observation.to_path_id
+			logical.maneuver = observation.maneuver
+			logical.indicator = observation.indicator
+			logical.indicator_since_tick = observation.indicator_since_tick
 	return true
 
 
