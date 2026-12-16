@@ -13,6 +13,7 @@ func sample(state: Drive3DVehicleState, tick: int) -> Drive3DDrivingCommand:
 	var normalized := value.normalized() if value != null else Drive3DDrivingCommand.new()
 	if backend_kind != Drive3DBackendCapabilities.Kind.ASSISTED:
 		normalized.assisted_request = Drive3DDrivingCommand.AssistedRequest.NONE
+		normalized.assisted_intents.clear()
 	sampled_tick = tick
 	sampled_actor = state.actor_id
 	_command = Drive3DReplayCodec.command(normalized)
@@ -21,7 +22,7 @@ func sample(state: Drive3DVehicleState, tick: int) -> Drive3DDrivingCommand:
 func command_at(actor_id: StringName, tick: int) -> Variant:
 	if sampled_actor != actor_id or sampled_tick != tick:
 		return null
-	return _command.duplicate()
+	return _command.duplicate(true)
 
 func release_inputs() -> void:
 	if source != null:

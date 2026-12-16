@@ -1,8 +1,8 @@
 extends SceneTree
 
 const Fixture = preload("res://tests/contracts/fixture.gd")
-const Codec = Drive3DReplayCodec
-const Archive = Drive3DReplayArchive
+const Codec = preload("res://addons/drive3d/replay/replay_codec.gd")
+const Archive = preload("res://addons/drive3d/replay/replay_archive.gd")
 
 var failures: int = 0
 
@@ -17,6 +17,14 @@ func check(value: bool, message: String) -> void:
 func _bindings(actor: Drive3DVehicleActor, controller: Drive3DReplayController) -> Dictionary:
 	var signature: String = Codec.signature("fixture")
 	return {"actor": actor, "controller": controller, "drivetrain": signature, "backend": signature, "ruleset": signature, "configuration": signature}
+
+func collision_free(node: Node) -> bool:
+	if node is CollisionObject3D or node is CollisionShape3D or node is CollisionPolygon3D:
+		return false
+	for child: Node in node.get_children(true):
+		if not collision_free(child):
+			return false
+	return true
 
 func _run() -> void:
 	var clock := Drive3DSimulationClock.new()
@@ -40,6 +48,7 @@ func _run() -> void:
 	source.command.throttle = 0.8
 	source.command.gear_request = Drive3DDrivingCommand.GearRequest.SHIFT_UP
 	source.command.assisted_request = Drive3DDrivingCommand.AssistedRequest.LEFT
+	source.command.assisted_intents.append(Drive3DAssistedIntent.new(Drive3DAssistedIntent.Kind.INDICATOR_RIGHT))
 	check(clock.advance(), "Step 1")
 	check(clock.publish_checkpoint(&"alpha", &"finish", 1), "Checkpoint event")
 	check(recorder.capture(1, {"alpha": a.drain_events(), "beta": b.drain_events()}), "First committed frame")
@@ -61,7 +70,7 @@ func _run() -> void:
 		quit(1)
 		return
 	check(doc.frames[1].actors.alpha.state == expected_a, "Committed snapshot fidelity")
-	check(doc.frames[1].actors.alpha.command == [0.8, 0.0, 0.0, 0.0, 4, 0], "Normalized effective command and physical intent stripping")
+	check(doc.frames[1].actors.alpha.command == [0.8, 0.0, 0.0, 0.0, 4, 0, []], "Normalized effective command and physical intent stripping")
 	check(doc.frames[2].actors.beta.command == null and doc.frames[2].actors.beta.state.tick == 1, "Paused participant retains committed tick")
 	check(doc.frames[1].actors.alpha.events.back()[0] == Drive3DVehicleEvent.Kind.CHECKPOINT, "Typed checkpoint")
 	var raw: String = Archive.encode(doc, manifest, defs)
@@ -95,7 +104,7 @@ func _run() -> void:
 	check(ghost.configure(defs.alpha), "Configure ghost")
 	var before: int = clock.tick()
 	ghost.present(player.snapshot("alpha"))
-	check(not ghost is CollisionObject3D and ghost.find_children("*", "CollisionObject3D", true, false).is_empty(), "Ghost has no physics body")
+	check(collision_free(ghost), "Ghost has no physics body")
 	check(clock.tick() == before and clock.get_actor(&"ghost") == null, "Ghost does not touch live clock")
 	ghost.queue_free()
 	var bad: Dictionary = doc.duplicate(true)

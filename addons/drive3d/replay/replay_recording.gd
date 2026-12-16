@@ -1,7 +1,7 @@
 class_name Drive3DReplayRecording
 extends RefCounted
 ## A bounded, fixed-roster recording. Caller owns lifecycle and event dispatch.
-const Codec = Drive3DReplayCodec
+const Codec = preload("res://addons/drive3d/replay/replay_codec.gd")
 
 var error: String = ""
 var _document: Dictionary = {}

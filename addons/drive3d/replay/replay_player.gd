@@ -1,7 +1,7 @@
 class_name Drive3DReplayPlayer
 extends RefCounted
 ## Independent presentation timeline. Never drives a simulation clock.
-const Codec = Drive3DReplayCodec
+const Codec = preload("res://addons/drive3d/replay/replay_codec.gd")
 var _doc: Dictionary = {}
 var _definitions: Dictionary = {}
 var _caps: Dictionary = {}

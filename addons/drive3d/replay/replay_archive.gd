@@ -2,7 +2,7 @@ class_name Drive3DReplayArchive
 extends RefCounted
 ## Validate before playback or persistence. Expected compatibility and
 ## definitions come from trusted game configuration, not the imported file.
-const Codec = Drive3DReplayCodec
+const Codec = preload("res://addons/drive3d/replay/replay_codec.gd")
 
 static func failure(reason: String) -> Dictionary:
 	return {"ok": false, "error": reason}
@@ -58,7 +58,7 @@ static func decode(raw: String, expected: Dictionary, definitions: Dictionary) -
 static func validate(doc: Variant, expected: Dictionary, definitions: Dictionary) -> Dictionary:
 	if not Codec.keys(doc, ["version", "tick_rate", "session", "seed", "metadata", "compatibility", "frames"]):
 		return failure("Invalid replay header")
-	if not Codec.integer(doc.version, Codec.VERSION, Codec.VERSION) or not Codec.integer(doc.tick_rate, 60, 60):
+	if not Codec.integer(doc.version, 1, Codec.VERSION) or not Codec.integer(doc.tick_rate, 60, 60):
 		return failure("Unsupported replay version or tick rate")
 	if not Codec.identifier(doc.session) or not doc.seed is String or not doc.seed.is_valid_int() or doc.seed.to_int() < 0 or str(doc.seed.to_int()) != doc.seed or not Codec.scalar_map(doc.metadata):
 		return failure("Invalid session, seed or metadata")
@@ -105,7 +105,7 @@ static func validate(doc: Variant, expected: Dictionary, definitions: Dictionary
 			if last_tick < 0 and entry.command != null:
 				return failure("Initial frame cannot have a command")
 			if entry.command != null:
-				if not Codec.valid_command(entry.command) or (caps.kind != Drive3DBackendCapabilities.Kind.ASSISTED and entry.command[5] != 0):
+				if not Codec.valid_command(entry.command, int(doc.version)) or (caps.kind != Drive3DBackendCapabilities.Kind.ASSISTED and (entry.command[5] != 0 or (int(doc.version) == 2 and not entry.command[6].is_empty()))):
 					return failure("Invalid command")
 			if previous.has(id):
 				var old: Dictionary = previous[id]
@@ -120,11 +120,20 @@ static func validate(doc: Variant, expected: Dictionary, definitions: Dictionary
 			event_count += entry.events.size()
 			if event_count > Codec.MAX_EVENTS:
 				return failure("Too many events")
+			var logical_offset: float = -1.0
+			var logical_tick: int = -1
 			for event: Variant in entry.events:
-				if not Codec.valid_event(event) or event[1] != id or int(event[3]) > tick or int(event[3]) < int(event_ticks.get(id, 0)) or int(event[5]) > state.generation or int(event[5]) < int(event_generations.get(id, 0)):
+				if not Codec.valid_event(event, int(doc.version)) or event[1] != id or int(event[3]) > tick or int(event[3]) < int(event_ticks.get(id, 0)) or int(event[5]) > state.generation or int(event[5]) < int(event_generations.get(id, 0)):
 					return failure("Invalid event identity")
 				if sequences.has(id) and int(event[4]) != int(sequences[id]) + 1:
 					return failure("Duplicate or missing event sequence")
+				if int(event[0]) >= 12:
+					if caps.kind != Drive3DBackendCapabilities.Kind.ASSISTED or not caps.supports(Drive3DBackendCapabilities.Feature.GRAPH_POSITION) or int(event[3]) != state.tick:
+						return failure("Logical event on incompatible participant or tick")
+					if logical_tick == int(event[3]) and float(event[15]) < logical_offset:
+						return failure("Logical event offset regression")
+					logical_tick = int(event[3])
+					logical_offset = float(event[15])
 				sequences[id] = int(event[4])
 				event_ticks[id] = int(event[3])
 				event_generations[id] = int(event[5])

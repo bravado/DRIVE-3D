@@ -1,7 +1,7 @@
 class_name Drive3DReplayCodec
 extends RefCounted
-## Data-only schema 1. No object deserialization, paths, or resource loading.
-const VERSION: int = 1
+## Data-only schemas 1 and 2. No object deserialization, paths, or resource loading.
+const VERSION: int = 2
 const MAX_BYTES: int = 16 * 1024 * 1024
 const MAX_TICKS: int = 36000
 const MAX_ACTORS: int = 8
@@ -50,13 +50,26 @@ static func read_pose(value: Array) -> Transform3D:
 	return Transform3D(Basis(read_vector(value[0]), read_vector(value[1]), read_vector(value[2])), read_vector(value[3]))
 
 static func command(value: Drive3DDrivingCommand) -> Array:
-	return [value.throttle, value.brake, value.handbrake, value.steering, int(value.gear_request), int(value.assisted_request)]
+	var intents: Array = []
+	for intent: Drive3DAssistedIntent in value.assisted_intents:
+		intents.append(int(intent.kind))
+	return [value.throttle, value.brake, value.handbrake, value.steering, int(value.gear_request), int(value.assisted_request), intents]
 
-static func valid_command(value: Variant) -> bool:
-	return value is Array and value.size() == 6 and number(value[0], 0, 1) and number(value[1], 0, 1) and number(value[2], 0, 1) and number(value[3], -1, 1) and integer(value[4], 0, 5) and integer(value[5], 0, 4)
+static func valid_command(value: Variant, version: int = VERSION) -> bool:
+	if version not in [1, 2] or not value is Array or value.size() != (6 if version == 1 else 7):
+		return false
+	if not (number(value[0], 0, 1) and number(value[1], 0, 1) and number(value[2], 0, 1) and number(value[3], -1, 1) and integer(value[4], 0, 5) and integer(value[5], 0, 4)):
+		return false
+	if version == 2:
+		if not value[6] is Array or value[6].size() > Drive3DDrivingCommand.MAX_ASSISTED_INTENTS:
+			return false
+		for intent: Variant in value[6]:
+			if not integer(intent, 1, 9):
+				return false
+	return true
 
 static func read_command(value: Array) -> Drive3DDrivingCommand:
-	if not valid_command(value):
+	if not valid_command(value, 1 if value.size() == 6 else VERSION):
 		return null
 	var result := Drive3DDrivingCommand.new()
 	result.throttle = float(value[0])
@@ -65,6 +78,9 @@ static func read_command(value: Array) -> Drive3DDrivingCommand:
 	result.steering = float(value[3])
 	result.gear_request = int(value[4]) as Drive3DDrivingCommand.GearRequest
 	result.assisted_request = int(value[5]) as Drive3DDrivingCommand.AssistedRequest
+	if value.size() == 7:
+		for intent: Variant in value[6]:
+			result.assisted_intents.append(Drive3DAssistedIntent.new(int(intent) as Drive3DAssistedIntent.Kind))
 	return result
 
 static func state(value: Drive3DVehicleState) -> Dictionary:
@@ -113,12 +129,12 @@ static func read_state(value: Variant, definition: Drive3DVehicleDefinition, cap
 	return result if result.is_valid_for(definition, caps) else null
 
 static func event(value: Drive3DVehicleEvent) -> Array:
-	return [int(value.kind), String(value.actor_id), String(value.subject_id), value.tick, value.sequence, value.generation, vector(value.position_m), value.impulse_ns, String(value.previous_surface_id), String(value.surface_id)]
+	return [int(value.kind), String(value.actor_id), String(value.subject_id), value.tick, value.sequence, value.generation, vector(value.position_m), value.impulse_ns, String(value.previous_surface_id), String(value.surface_id), String(value.from_path_id), String(value.to_path_id), String(value.maneuver), String(value.indicator), value.indicator_since_tick, value.offset_s]
 
-static func valid_event(value: Variant) -> bool:
-	if not value is Array or value.size() != 10:
+static func valid_event(value: Variant, version: int = VERSION) -> bool:
+	if version not in [1, 2] or not value is Array or value.size() != (10 if version == 1 else 16):
 		return false
-	if not (integer(value[0], 0, 11) and identifier(value[1]) and identifier(value[2], true) and integer(value[3]) and integer(value[4], 1) and integer(value[5]) and valid_vector(value[6]) and number(value[7], 0) and identifier(value[8], true) and identifier(value[9], true)):
+	if not (integer(value[0], 0, 11 if version == 1 else 15) and identifier(value[1]) and identifier(value[2], true) and integer(value[3]) and integer(value[4], 1) and integer(value[5]) and valid_vector(value[6]) and number(value[7], 0) and identifier(value[8], true) and identifier(value[9], true)):
 		return false
 	if int(value[0]) in [7, 10, 11] and value[2] == "":
 		return false
@@ -126,10 +142,16 @@ static func valid_event(value: Variant) -> bool:
 		return false
 	if int(value[0]) != 10 and (value[8] != "" or value[9] != ""):
 		return false
+	if version == 2:
+		if int(value[0]) < 12:
+			return value.slice(10) == ["", "", "", "", -1, 0.0]
+		if not (identifier(value[2]) and identifier(value[10]) and identifier(value[11]) and value[12] in ["straight", "left", "right", "u_turn", "enter_roundabout", "continue_roundabout", "exit_roundabout", "lane_left", "lane_right", "indicator"] and value[13] in ["", "left", "right"] and integer(value[14], -1, int(value[3])) and number(value[15], 0, Drive3DContract.DELTA_SECONDS)):
+			return false
+		return (value[13] == "" and value[14] == -1) or (value[13] != "" and value[14] >= 0)
 	return true
 
 static func read_event(value: Array) -> Drive3DVehicleEvent:
-	if not valid_event(value):
+	if not valid_event(value, 1 if value.size() == 10 else VERSION):
 		return null
 	var result := Drive3DVehicleEvent.new()
 	result.kind = int(value[0]) as Drive3DVehicleEvent.Kind
@@ -142,6 +164,13 @@ static func read_event(value: Array) -> Drive3DVehicleEvent:
 	result.impulse_ns = float(value[7])
 	result.previous_surface_id = StringName(value[8])
 	result.surface_id = StringName(value[9])
+	if value.size() == 16:
+		result.from_path_id = StringName(value[10])
+		result.to_path_id = StringName(value[11])
+		result.maneuver = StringName(value[12])
+		result.indicator = StringName(value[13])
+		result.indicator_since_tick = int(value[14])
+		result.offset_s = float(value[15])
 	return result
 
 static func capabilities(value: Variant) -> Drive3DBackendCapabilities:
