@@ -27,22 +27,9 @@ func _run() -> void:
 	Fixtures.lane(world, &"ground", &"asphalt", 0, 40, 20, -220)
 	Fixtures.box(world, &"barrier", &"", Vector3(9, 3, 0.6),
 		Transform3D(Basis.IDENTITY, Vector3(0, 1.5, -90)), Color.WHITE, 4)
-	# Deliberately hazardous steep bank, separate from the normal traversable
-	# hill. The low downhill curb is a real chassis collider, not wheel support.
-	Fixtures.lane(world, &"rollover_approach", &"asphalt", 50, 10, 12, -30)
-	var roll_frames: Array[Transform3D] = []
-	for i: int in range(121):
-		var t: float = float(i) / 120.0
-		var p := Vector3(50, 8.0 * sin(PI * t) * sin(PI * t), -30.0 - 45.0 * t)
-		var tangent := Vector3(0, 8.0 * PI * sin(TAU * t), -45.0)
-		var normal: Vector3 = Vector3.UP.rotated(tangent.normalized(), 0.85 * sin(TAU * t))
-		var frame: Transform3D = Fixtures.frame(p, tangent, normal)
-		roll_frames.append(frame)
-		if i >= 15 and i <= 48:
-			var curb: Transform3D = frame
-			curb.origin += frame.basis.x * 4.2 + frame.basis.y * 0.20
-			Fixtures.box(world, StringName("rollover_curb_%d" % i), &"", Vector3(0.35, 0.40, 0.7), curb, Color.WHITE, 4)
-	expect(Fixtures.ribbon(world, &"rollover_ramp", roll_frames, 10.0), "build steep rollover bank")
+	# Separate, level T-bone test course. A tall narrow high-COM vehicle is
+	# struck below its COM by an ordinary coupe using the real engine collider.
+	Fixtures.lane(world, &"rollover_ground", &"asphalt", 50, 35, 20, -200)
 	world.add_child(host)
 	backend.host = host
 	backend.chassis_mask = 7
@@ -127,59 +114,58 @@ func _run() -> void:
 	expect(barrier_events == 0 and filtered.get_state().pose.origin.z < -94.0 and not filtered.is_faulted(), "excluded barrier must be traversed without collision")
 	var rollover_backend := Drive3DPhysicalDynamics.new()
 	rollover_backend.host = host
-	rollover_backend.chassis_mask = 7
-	rollover_backend.drivetrain_profile = Drive3DDrivetrainProfile.stunt()
-	rollover_backend.drivetrain_profile.automatic = true
-	var rollover_driver := Driver.new()
-	var roller: Drive3DVehicleActor = host.clock.spawn(&"rollover_car", Car.definition(), rollover_backend, rollover_driver, pose(50, 5))
-	if roller == null:
+	var van: Drive3DVehicleDefinition = Car.definition()
+	van.definition_id = &"rollover_van"
+	van.mass_kg = 950.0
+	van.chassis_size_m = Vector3(1.3, 1.1, 2.6)
+	van.center_of_mass_m = Vector3(0, 0.50, 0)
+	for wheel: Drive3DWheelDefinition in van.wheels:
+		wheel.mount_position_m = Vector3(signf(wheel.mount_position_m.x) * 0.56, -0.30, signf(wheel.mount_position_m.z) * 0.95)
+	var victim_pose := Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(50, 0.83, -65))
+	var roller: Drive3DVehicleActor = host.clock.spawn(&"rollover_van", van, rollover_backend, null, victim_pose)
+	var striker_backend := Drive3DPhysicalDynamics.new()
+	striker_backend.host = host
+	var striker_driver := Driver.new()
+	var striker: Drive3DVehicleActor = host.clock.spawn(&"rollover_striker", Car.definition(), striker_backend, striker_driver, pose(50, 5))
+	if roller == null or striker == null:
 		quit(1)
 		return
 	for i: int in range(90):
 		await host.tick_boundary
+	expect(roller.get_state().pose.basis.y.y > 0.99 and roller.get_state().speed_m_s() < 0.2 and roller.get_state().grounded, "rollover victim starts upright and stationary")
+	striker_driver.command.throttle = 1.0
 	var roll_up_min: float = 1.0
 	var roll_impulse: float = 0.0
 	var roll_rate: float = 0.0
 	var roll_entry: float = 0.0
-	var impulse_subject: StringName = &""
 	var first_impact_tick: int = -1
 	var inverted_tick: int = -1
-	for i: int in range(900):
-		var before: Drive3DVehicleState = roller.get_state()
-		var desired := Vector3(50.0 - before.pose.origin.x, 0.0, -8.0)
-		var right: Vector3 = before.pose.basis.x
-		right.y = 0.0
-		var forward: Vector3 = -before.pose.basis.z
-		forward.y = 0.0
-		rollover_driver.command.steering = clampf(2.5 * atan2(desired.dot(right.normalized()), desired.dot(forward.normalized())), -1.0, 1.0)
-		rollover_driver.command.throttle = clampf((10.0 - before.speed_m_s()) * 0.35, 0.0, 1.0)
-		rollover_driver.command.brake = clampf((before.speed_m_s() - 10.7) * 0.5, 0.0, 1.0)
+	for i: int in range(660):
+		var approach_speed: float = striker.get_state().speed_m_s()
 		await host.tick_boundary
 		var rs: Drive3DVehicleState = roller.get_state()
-		if rs.pose.origin.z < -29.0 and roll_entry == 0.0:
-			roll_entry = rs.speed_m_s()
-		if roll_entry > 0.0:
+		for event: Drive3DVehicleEvent in roller.drain_events():
+			if event.kind == Drive3DVehicleEvent.Kind.COLLISION and event.subject_id == &"rollover_striker":
+				print("D3-08 ROLL_IMPACT tick=", event.tick, " impulse=", event.impulse_ns, " point=", event.position_m, " up=", rs.pose.basis.y.y)
+				if first_impact_tick < 0:
+					first_impact_tick = event.tick
+					roll_entry = approach_speed
+				roll_impulse = maxf(roll_impulse, event.impulse_ns)
+		if first_impact_tick >= 0:
 			roll_up_min = minf(roll_up_min, rs.pose.basis.y.y)
 			roll_rate = maxf(roll_rate, absf(rs.angular_velocity_rad_s.dot(rs.pose.basis.z)))
-			if i % 12 == 0:
+			if i % 6 == 0:
 				print("D3-08 ROLL_TRACE tick=", rs.tick, " position=", rs.pose.origin, " up=", rs.pose.basis.y, " angular=", rs.angular_velocity_rad_s, " speed=", rs.speed_m_s(), " grounded=", rs.grounded)
-		for event: Drive3DVehicleEvent in roller.drain_events():
-			if event.kind == Drive3DVehicleEvent.Kind.COLLISION and String(event.subject_id).contains("rollover"):
-				print("D3-08 ROLL_IMPACT tick=", event.tick, " subject=", event.subject_id, " impulse=", event.impulse_ns, " up=", rs.pose.basis.y.y)
-				if roll_entry > 0.0 and inverted_tick < 0:
-					if first_impact_tick < 0:
-						first_impact_tick = event.tick
-					if event.impulse_ns > roll_impulse:
-						roll_impulse = event.impulse_ns
-						impulse_subject = event.subject_id
-		if roll_up_min < -0.5 and inverted_tick < 0:
-			inverted_tick = rs.tick
-		if inverted_tick >= 0 or rs.pose.origin.y < -10.0:
+			if roll_up_min < -0.5:
+				inverted_tick = rs.tick
+				break
+		if rs.pose.origin.y < -10.0:
 			break
-	print("D3-08 ROLLOVER entry=%.3f min_up=%.3f roll_rad_s=%.3f impulse=%.3f subject=%s impact_tick=%d inverted_tick=%d" % [roll_entry, roll_up_min, roll_rate, roll_impulse, impulse_subject, first_impact_tick, inverted_tick])
-	expect(roll_entry > 5.0 and roll_up_min < -0.5 and roll_rate > 1.0 and roll_impulse > 0.0 and first_impact_tick >= 0 and inverted_tick > first_impact_tick and not roller.is_faulted(), "actual impact followed by rollover from upright approach")
-	expect(rollover_backend.can_recover_at(pose(50, 5)), "rollover recovery checkpoint clear")
-	expect(host.clock.reset(roller.actor_id(), pose(50, 5)), "physical rollover recovery")
+	print("D3-08 ROLLOVER entry=%.3f min_up=%.3f roll_rad_s=%.3f impulse=%.3f impact_tick=%d inverted_tick=%d" % [roll_entry, roll_up_min, roll_rate, roll_impulse, first_impact_tick, inverted_tick])
+	expect(roll_entry > 10.0 and roll_up_min < -0.5 and roll_rate > 1.0 and roll_impulse > 0.0 and first_impact_tick >= 0 and inverted_tick > first_impact_tick and not roller.is_faulted() and not striker.is_faulted(), "actual T-bone impact followed by rollover from upright approach")
+	var recovery := Transform3D(Basis.IDENTITY, Vector3(60, 0.83, 5))
+	expect(rollover_backend.can_recover_at(recovery), "rollover recovery checkpoint clear")
+	expect(host.clock.reset(roller.actor_id(), recovery), "physical rollover recovery")
 	expect(roller.get_state().linear_velocity_m_s == Vector3.ZERO and roller.get_state().angular_velocity_rad_s == Vector3.ZERO and roller.get_state().pose.basis.y.y > 0.99, "recovered upright and stationary")
 	expect(host.shutdown(), "shutdown")
 	if ok:

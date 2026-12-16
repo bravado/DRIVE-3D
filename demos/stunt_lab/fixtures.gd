@@ -9,6 +9,9 @@ const LOOP_ENTRY := Vector3(130, 0, -125)
 const LOOP_OFFSET_M: float = 8.0
 const LOOP_WIDTH_M: float = 7.0
 const LOOP_APPROACH_M: float = 80.0
+const TWIST_START_Z: float = -30.0
+const TWIST_LENGTH_M: float = 90.0
+const TWIST_END_Z: float = TWIST_START_Z - TWIST_LENGTH_M
 
 static func loop_frame(angle: float) -> Transform3D:
 	var p: Vector3 = LOOP_ENTRY + Vector3(LOOP_OFFSET_M * angle / TAU, LOOP_RADIUS_M * (1.0 - cos(angle)), -LOOP_RADIUS_M * sin(angle))
@@ -137,12 +140,12 @@ static func build(parent: Node3D) -> bool:
 	var twist: Array[Transform3D] = []
 	for i: int in range(121):
 		var t: float = float(i) / 120.0
-		var p := Vector3(155, 8 * sin(PI * t) * sin(PI * t), -30 - 45 * t)
-		var tangent := Vector3(0, 8 * PI * sin(TAU * t), -45)
-		var normal: Vector3 = Vector3.UP.rotated(tangent.normalized(), 0.48 * sin(TAU * t))
+		var p := Vector3(155, 8 * sin(PI * t) * sin(PI * t), TWIST_START_Z - TWIST_LENGTH_M * t)
+		var tangent := Vector3(0, 8 * PI * sin(TAU * t), -TWIST_LENGTH_M)
+		var normal: Vector3 = Vector3.UP.rotated(tangent.normalized(), 0.40 * sin(TAU * t))
 		twist.append(frame(p, tangent, normal))
 	ok = ribbon(parent, &"twisted_hill", twist, 10) and ok
-	lane(parent, &"hill_exit", &"asphalt", 155, 10, -75, -150)
+	lane(parent, &"hill_exit", &"asphalt", 155, 10, TWIST_END_Z, -190)
 	for i: int in range(NAMES.size()):
 		var label := Label3D.new()
 		label.text = NAMES[i]

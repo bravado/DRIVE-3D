@@ -223,3 +223,14 @@ steep-bank stress fixture retains 0.85 rad and introduces a physical low
 chassis curb to investigate actual impact followed by rollover and recovery.
 The previous one-sided ramp only produced min up=0.983, roll rate 2.124 rad/s
 and 332.176 N s impulse, not a rollover. New stress fixture is unverified.
+
+Head bd937987 (main 49695654264, graphics 49695654244) reconfirmed both
+nominal stage-5 loop exits and all three upper-half coast detachments.
+The separate steep-bank stress vehicle actually rolled (min up=-0.519,
+2.159 rad/s), but had no observed preceding impact, so that gate correctly
+failed. The 0.48 rad / 45 m twist also failed (peak 4.562 m, offset 6.377 m).
+The next candidate uses a level T-bone collision with an explicitly authored
+950 kg high-COM narrow van to test an actual prior impact and subsequent roll.
+The normal hill retains 8 m height and significant opposing banks (0.40 rad),
+with its length increased to 90 m to reduce the combined uphill/bank demand.
+The existing full traversal, contact-normal and 4 m lateral bound are unchanged.

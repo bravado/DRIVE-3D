@@ -158,18 +158,20 @@ func twist_trial() -> void:
 		var state: Drive3DVehicleState = actor.get_state()
 		var p: Vector3 = state.pose.origin
 		peak_y = maxf(peak_y, p.y)
-		if p.z < -30.0 and p.z > -75.0:
+		if p.z < Fixtures.TWIST_START_Z and p.z > Fixtures.TWIST_END_Z:
 			max_offset = maxf(max_offset, absf(p.x - 155.0))
 			for wheel: Drive3DWheelState in state.wheels:
 				if wheel.grounded:
 					positive = positive or wheel.contact_normal.x > 0.25
 					negative = negative or wheel.contact_normal.x < -0.25
-		if p.z < -78.0 and state.grounded:
+		if p.z < Fixtures.TWIST_END_Z - 3.0 and state.grounded:
 			exited = true
 			break
 		if p.y < -3.0:
 			break
-		steer_toward(state, Vector3(155, 0, p.z - 8.0), 10.0)
+		if i % 30 == 0:
+			print("D3-08 TWIST_TRACE tick=", state.tick, " position=", p, " speed=", state.speed_m_s(), " gear=", state.gear, " up=", state.pose.basis.y, " steering=", driver.command.steering)
+		steer_toward(state, Vector3(155, 0, p.z - 5.0), 14.0)
 		await ticks(1)
 	print("D3-08 TWIST exited=%s peak_y=%.3f max_offset=%.3f opposite_normals=%s/%s" % [exited, peak_y, max_offset, positive, negative])
 	expect(exited and peak_y > 6.0 and max_offset < 4.0 and positive and negative, "complete twisted hill with opposite bank contacts")
