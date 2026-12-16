@@ -283,3 +283,16 @@ and held analog commands are independent. The input adapter consumes its
 queue once per sample; no default keyboard/gamepad mappings changed.
 Replay writers should encode the list as ordered integer IDs, never objects;
 see docs/assisted-api.md for compatibility and outstanding behavioral work.
+
+### Committed logical observations (D3-14)
+
+VehicleEvent.Kind appends 12 LOGICAL_MANEUVER_STARTED, 13
+LOGICAL_MANEUVER_COMPLETED, 14 LOGICAL_PATH_CHANGED, 15
+LOGICAL_INDICATOR_CHANGED. No existing IDs change. Assisted GRAPH_POSITION
+backends may submit these through take_events(); other backends cannot.
+Actor validates each observation after committing its candidate, copies
+payload and stamps actor/tick/generation/sequence. Fields: offset_s within
+[0,1/60], from_path_id, to_path_id, maneuver, indicator (empty/left/right),
+indicator_since_tick (-1 when empty). Backend order and nondecreasing offsets
+are required. Logical events have no physical impulse/contact fields.
+See docs/assisted-api.md for labels and transition boundaries.

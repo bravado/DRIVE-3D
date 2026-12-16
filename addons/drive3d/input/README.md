@@ -120,3 +120,7 @@ is 64 per sample; further requests are rejected. Gear handling (including
 request_gear) and all default mappings are unchanged. release_inputs() clears
 the entire ordered queue. Both assisted representations are removed for
 non-assisted backend dispatch. Backend support for each action is separate.
+
+City Drive configures its own W/S pedals, J/L/K turn, Z/C lane changes,
+Q/E indicator toggles and Backspace cancellation. These are instance-local
+bindings only; Driving Lab gear controls retain their existing mappings.

@@ -283,7 +283,8 @@ func _ready() -> void:
 		var label := Label.new()
 		tile.add_child(label)
 		label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		label.text = String(action).replace("maneuver_", "").replace("indicator_", "Sig ").replace("lane_", "Lane ").capitalize()
+		var captions: Dictionary = {&"lane_left": "Lane L", &"lane_right": "Lane R", &"indicator_left": "Sig L", &"indicator_right": "Sig R", &"cancel_maneuver": "Cancel", &"maneuver_left": "Turn L", &"maneuver_right": "Turn R", &"straight": "Straight", &"throttle": "Gas", &"brake": "Brake"}
+		label.text = captions[action]
 		label.add_theme_font_size_override("font_size", 13)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -291,6 +292,7 @@ func _ready() -> void:
 	_touch_labels.hide()
 	_ready_ok = true
 	_present(0.0)
+	print("DRIVE3D_CITY_READY")
 
 func _action(action: String) -> void:
 	match action:
@@ -363,6 +365,10 @@ func _present(delta: float) -> void:
 		_committed_indicators.get(&"player", [&"", -1])[0], _last_event]
 	_camera.present_actor(_actors[0], delta, _clock.is_paused())
 	_telemetry.present_actor(_actors[0])
+
+func _notification(what: int) -> void:
+	if _ready_ok and what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_clock.set_paused(true)
 
 func _exit_tree() -> void:
 	_clock.shutdown()
