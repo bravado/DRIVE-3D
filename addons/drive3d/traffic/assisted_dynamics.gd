@@ -10,6 +10,7 @@ var follow_route: bool = false
 ## Optional repeating sequence of reachable path goals for deterministic NPCs.
 var patrol_goals: Array[StringName] = []
 var _patrol_index: int = 0
+var _route_cache: Dictionary = {}
 var cruise_m_s: float = 10.0
 var maximum_m_s: float = 18.0
 var acceleration_m_s2: float = 3.0
@@ -37,7 +38,7 @@ func indicator() -> StringName:
 func indicator_lit(tick: int) -> bool:
 	return _indicator != &"" and tick >= _indicator_since and (tick - _indicator_since) % 60 < 30
 
-func _valid_adjacency() -> bool:
+func _valid_adjacency(chassis_width: float) -> bool:
 	if not Drive3DContract.finite_positive(lane_change_distance_m):
 		return false
 	for key: Variant in lane_adjacency:
@@ -51,7 +52,7 @@ func _valid_adjacency() -> bool:
 		if source_path == null or target_path == null or source_path.airborne or target_path.airborne:
 			return false
 		var length: float = graph.length_m(key[0])
-		if length < lane_change_distance_m or absf(length - graph.length_m(target)) > 0.001:
+		if length < lane_change_distance_m or absf(length - graph.length_m(target)) > 0.001 or source_path.width_m < chassis_width or target_path.width_m < chassis_width:
 			return false
 		# Paired station geometry: same tangent and lateral separation. This
 		# supports parallel authored lanes, not arbitrary nearest-path changes.
@@ -61,7 +62,7 @@ func _valid_adjacency() -> bool:
 			var separation: Vector3 = a.basis.inverse() * (b.origin - a.origin)
 			if a.basis.z.dot(b.basis.z) < 0.999 or a.basis.y.dot(b.basis.y) < 0.999:
 				return false
-			if absf(separation.y) > 0.05 or absf(separation.z) > 0.05 or absf(separation.x) < 0.1:
+			if absf(separation.y) > 0.05 or absf(separation.z) > 0.05 or absf(separation.x) < maxf(chassis_width, (source_path.width_m + target_path.width_m) * 0.5 - 0.05):
 				return false
 			if (separation.x > 0.0) != (key[1] == &"right"):
 				return false
@@ -179,10 +180,11 @@ func configure(definition: Drive3DVehicleDefinition, actor_id: StringName) -> bo
 	for value: float in [cruise_m_s, maximum_m_s, acceleration_m_s2, braking_m_s2, coast_m_s2]:
 		if not Drive3DContract.finite_positive(value):
 			return false
-	if maximum_m_s < cruise_m_s or not _valid_adjacency():
+	if maximum_m_s < cruise_m_s or not _valid_adjacency(definition.chassis_size_m.x):
 		return false
 	if traffic != null and not traffic.bind_graph(graph):
 		return false
+	_route_cache.clear()
 	_definition = definition
 	_id = actor_id
 	return true
@@ -216,10 +218,17 @@ func _advance_patrol(path: StringName) -> void:
 	if not patrol_goals.is_empty() and path == _goal():
 		_patrol_index = (_patrol_index + 1) % patrol_goals.size()
 
+func _route(start: StringName, goal: StringName) -> Array[StringName]:
+	var key: Array = [start, goal]
+	if not _route_cache.has(key):
+		_route_cache[key] = graph.route(start, goal)
+	var result: Array[StringName] = _route_cache[key]
+	return result.duplicate()
+
 func route_from(state: Drive3DVehicleState) -> Array[StringName]:
 	if state == null or _goal() == &"":
 		return []
-	return graph.route(state.path_id, _goal())
+	return _route(state.path_id, _goal())
 
 func navigation_prompt(state: Drive3DVehicleState) -> String:
 	var route: Array[StringName] = route_from(state)
@@ -258,7 +267,7 @@ func _successor(id: StringName) -> StringName:
 		# Unavailable explicit turn: stop at the seam, allow a new request.
 		return &""
 	if follow_route and _goal() != &"":
-		var route: Array[StringName] = graph.route(id, _goal())
+		var route: Array[StringName] = _route(id, _goal())
 		return route[1] if route.size() > 1 else &""
 	for candidate: StringName in options:
 		if _matches(graph.maneuver(id, candidate), &"straight"):

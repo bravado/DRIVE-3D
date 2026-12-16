@@ -23,6 +23,8 @@ var _nav_index: int = 0
 var _last_event: String = "Ready"
 var _ready_ok: bool = false
 var _signal_red: bool = false
+var _nav_cache: Dictionary = {}
+var _committed_indicators: Dictionary = {}
 
 func _path(id: StringName, frames: Array[Transform3D]) -> void:
 	var path := Drive3DTrackPath.new()
@@ -306,9 +308,15 @@ func _action(action: String) -> void:
 		"Reset":
 			for i: int in range(_actors.size()):
 				_clock.reset(_actors[i].actor_id(), _backends[i].spawn_pose())
+			_committed_indicators.clear()
 			_last_event = "Reset"
 
 func _physics_process(delta: float) -> void:
+	_step()
+	if _ready_ok:
+		_present(delta)
+
+func _step() -> void:
 	if not _ready_ok:
 		return
 	if not _clock.is_paused():
@@ -324,20 +332,27 @@ func _physics_process(delta: float) -> void:
 			_clock.set_paused(true)
 		for actor: Drive3DVehicleActor in _actors:
 			for event: Drive3DVehicleEvent in actor.drain_events():
+				if event.kind in [Drive3DVehicleEvent.Kind.RESET, Drive3DVehicleEvent.Kind.SPAWNED]:
+					_committed_indicators.erase(actor.actor_id())
+				elif event.kind == Drive3DVehicleEvent.Kind.LOGICAL_INDICATOR_CHANGED:
+					_committed_indicators[actor.actor_id()] = [event.indicator, event.indicator_since_tick]
 				if actor == _actors[0] and event.kind == Drive3DVehicleEvent.Kind.LOGICAL_MANEUVER_COMPLETED:
 					_last_event = "Completed: " + String(event.maneuver)
-	_present(delta)
 
 func _present(delta: float) -> void:
 	for i: int in range(_actors.size()):
 		_models[i].global_transform = _actors[i].get_state().pose
 		for side: int in range(2):
 			var light: MeshInstance3D = _indicator_meshes[i][side]
-			var active: bool = _backends[i].indicator_lit(_clock.tick()) and _backends[i].indicator() == (&"left" if side == 0 else &"right")
+			var signal_state: Array = _committed_indicators.get(_actors[i].actor_id(), [&"", -1])
+			var active: bool = signal_state[0] == (&"left" if side == 0 else &"right") and (_clock.tick() - int(signal_state[1])) % 60 < 30
 			(light.material_override as StandardMaterial3D).albedo_color = Color.ORANGE if active else Color.DIM_GRAY
 	var state: Drive3DVehicleState = _actors[0].get_state()
 	var goal: StringName = _nav_goals[_nav_index]
-	var route: Array[StringName] = _graph.route(state.path_id, goal)
+	var route_key: Array = [state.path_id, goal]
+	if not _nav_cache.has(route_key):
+		_nav_cache[route_key] = _graph.route(state.path_id, goal)
+	var route: Array[StringName] = _nav_cache[route_key]
 	var nav: String = "No route"
 	if route.size() == 1:
 		nav = "Destination reached: " + String(goal)
@@ -345,7 +360,7 @@ func _present(delta: float) -> void:
 		nav = "%s → %s" % [_graph.maneuver(route[0], route[1]), route[1]]
 	_prompt.text = "CITY DRIVE | %s | Goal: %s\n%s  %.1f km/h | Signal %s | Indicator %s\n%s\nW/S pedals · J/L/K turn · Z/C lane · Q/E signal · Backspace cancel" % [
 		nav, goal, state.path_id, state.speed_m_s() * 3.6, "RED" if _signal_red else "GREEN",
-		_backends[0].indicator(), _last_event]
+		_committed_indicators.get(&"player", [&"", -1])[0], _last_event]
 	_camera.present_actor(_actors[0], delta, _clock.is_paused())
 	_telemetry.present_actor(_actors[0])
 
