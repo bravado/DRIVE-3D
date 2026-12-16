@@ -1,4 +1,4 @@
-# D3-11 Replay API (candidate, schema 1)
+# D3-11 Replay API (candidate, schema 2)
 
 Standalone, no autoload, track/race dependency or input-map requirement.
 The session retains ownership of its clock, actor lifecycle and event dispatch.
@@ -16,16 +16,18 @@ resimulation, cross-platform or otherwise. Same-build resimulation is
 optional and not implemented.
 
 **Assisted logical replay**: an exact backend/ruleset/configuration/seed
-and initial state are required for command reproduction. Archive.verify_assisted
-is a trusted detached adapter boundary: it passes only the initial frame,
-seed, exact manifest and command stream to a caller-supplied reproducer and
-compares the complete returned frames. It does not load or select a backend
-from replay data. The actual production assisted implementation, ordered
-intents, logical event extensions and lifecycle-command recording remain
-integration work with #14. Schema 1 only supports the existing legacy
-assisted_request enum and core typed events. Do not advertise verified
-assisted reproduction until that integration and its regression tests pass.
-A trajectory view of assisted state is not proof of deterministic reproduction.
+and initial state are required for command reproduction. Drive3DReplayAssistedVerifier.verify reconstructs a fresh tick-zero session
+using the real Drive3DAssistedDynamics, shared Drive3DLogicalTraffic and
+trusted graph, backend configuration, seed, ruleset and definitions.
+Use its track_signature and binding helpers when recording. It compares
+all committed frames, normalized commands and events, including logical
+payloads. The fixed-roster verifier supports actor-local pause/resume/reset.
+Dynamic red-gate changes, global pause operations, controller transfers,
+mid-session snapshots and checkpoints are not yet represented as host
+operations; do not claim those runs are verified. The original
+Archive.verify_assisted callback is a trusted adapter boundary, not
+independent evidence of backend reproduction. A trajectory view of assisted
+state is not proof of deterministic reproduction.
 
 ## API and host composition
 
@@ -35,7 +37,7 @@ A trajectory view of assisted state is not proof of deterministic reproduction.
   that source to another actor. Null source produces neutral. A controller
   is sampled once by the actor; the recorder never samples it. The wrapper
   records normalized analog and discrete fields and strips assisted
-  requests for non-assisted actors, as the pinned core does.
+  requests and ordered intents for non-assisted actors, as the pinned core does.
 - Drive3DReplayRecording.start(session_id, seed, track_signature, bindings,
   metadata={}) validates the fixed roster (1–8 participants) and freezes
   detached signatures. Each binding uses a String actor ID as dictionary
@@ -91,7 +93,7 @@ A trajectory view of assisted state is not proof of deterministic reproduction.
 
 ## File contract and bounds
 
-Schema v1 UTF-8 JSON envelope {payload: JSON string, sha256: SHA-256 of
+Schemas v1/v2 UTF-8 JSON envelope {payload: JSON string, sha256: SHA-256 of
 exact payload text}. Inner fields: version, tick_rate, session, seed (decimal
 string preserving full nonnegative int64), metadata, compatibility, frames.
 Compatibility contains engine, track and keyed participants with vehicle,
@@ -100,8 +102,13 @@ feature bitmask]. Frames contain global tick and keyed entries: state,
 command (or null), diagnostic, events. State carries complete core vehicle
 and wheel snapshots with rigid basis axes + origin and SI values. Commands
 are [throttle, brake, handbrake, steering, gear_request, assisted_request].
+Schema 2 appends an ordered intent-ID array to commands (max 64, IDs 1–9).
 Events are [kind, actor, subject, tick, sequence, generation, position,
-impulse, previous_surface, surface]. Actor/event identity remains scoped to
+impulse, previous_surface, surface, from_path, to_path, maneuver, indicator,
+indicator_since_tick, offset_s] in schema 2. Nonlogical rows carry empty/default
+extensions. Schema 1 retains six command fields, ten event fields and kinds
+0–11 only. Readers reject mixed versions and unsupported versions; writers
+produce schema 2. Legacy trajectories require the same trusted manifest. Actor/event identity remains scoped to
 the recording session, not a globally unique string by itself. Event
 sequences must increase consecutively after the first observed event.
 
@@ -152,12 +159,11 @@ validation/versioning rather than silently accepting unknown payloads.
    Text transfer is intended for modest recordings, no browser file
    picker or streaming import yet.
 
-Graphical test exercises actual physical recording and diagnostics,
-playback clock isolation, camera/telemetry and ghost challenge scene
-readiness headlessly. Owner visual/feel testing and native/Web graphical
-acceptance remain required. No Godot executable/direct network in the
-authoring runtime; hosted CI and owner acceptance must be inspected,
-not assumed. No master/demo/CI modifications.
+The headless regression exercises physical recording and diagnostics.
+The hosted Xvfb gate uses the rendered Replay Lab scene, actual UI controls,
+and screenshots of recording, playback and the noncolliding ghost.
+Owner visual/feel testing and dedicated Web Replay Lab acceptance remain
+separate; CI results must be inspected, not assumed.
 
 ## Provenance
 

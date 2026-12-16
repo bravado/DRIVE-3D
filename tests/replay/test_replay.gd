@@ -136,6 +136,17 @@ func _run() -> void:
 	check(not Archive.decode("[".repeat(30) + "]".repeat(30), manifest, defs).ok, "Depth limit")
 	check(not Archive.decode(raw + "broken", manifest, defs).ok, "Malformed envelope")
 	check(not Archive.verify_assisted(doc, manifest, defs, func(_input: Dictionary) -> Array: return []), "Never claim physical determinism")
+	var legacy: Dictionary = doc.duplicate(true)
+	legacy.version = 1
+	for frame: Dictionary in legacy.frames:
+		for entry: Dictionary in frame.actors.values():
+			if entry.command != null:
+				entry.command.resize(6)
+			for row: Array in entry.events:
+				row.resize(10)
+	check(Archive.validate(legacy, manifest, defs).ok, "Explicit schema 1 compatibility")
+	legacy.version = 2
+	check(not Archive.validate(legacy, manifest, defs).ok, "Reject mislabeled legacy rows")
 	var path: String = "user://d3-replay-test-%d.json" % Time.get_ticks_usec()
 	check(Archive.save_local(path, raw, manifest, defs) == OK, "Atomic save")
 	check(Archive.load_local(path, manifest, defs).ok, "Load persisted replay")
