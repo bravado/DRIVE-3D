@@ -89,8 +89,8 @@ Normal clock.reset remains compatible (including test air/inverted
 poses); never use reset to make a stunt succeed. The preflight does not
 guarantee escape from moving traffic after reset or future support.
 
-Reference loop radius 10 m (YZ projection), 240 sampled segments, 5 m road width,
-130 m default approach, and 8 m lateral pitch per revolution. The entry and
+Reference loop radius 10 m (YZ projection), 240 sampled segments, 7 m road width,
+80 m default approach, and 8 m lateral pitch per revolution. The entry and
 exit are tangent-matched and spatially separated. The lab selects an explicit
 loop coupe with 130 kN/m springs and 9 kN s/m damping per wheel; the standard
 coupe remains unchanged for other tests. This is an experimental high-load
@@ -181,3 +181,34 @@ D3-12: surface tags, wheel slip, actual contact normals and force samples
 drive visual/audio effects; strongest reported collision impulse is a
 per-tick event, not cumulative damage. Use independent impact thresholds
 and pooling; no physics changes from presentation.
+
+## Hosted diagnostic baseline (head cfc5cb5a)
+
+Main workflow 49695043202 failed the repeatability and low-speed gates;
+independent graphics 49695042950 passed. The 5 m wide helical loop and
+high-load coupe produced these observed stage-4 results (upright descent,
+not yet a verified exit):
+
+| Approach m | Entry m/s | Inverted m/s | Stage | Peak impulse N s |
+|---:|---:|---:|---:|---:|
+| 20 | 15.510 | 12.869 | 2 | 0 |
+| 45 | 21.783 | 18.099 | 4 | 20126.1 |
+| 80 | 27.137 | 22.511 | 4 | 0 |
+| 130 | 31.779 | 27.744 | 2 | 66103.5 |
+| 130 repeat | 31.756 | 27.123 | 4 | 0 |
+
+In the failed 130 m attempt the front-right ray lost contact near the
+outer edge at 30.456 m/s on descent, followed by an impact at stage 2.
+Widening to 7 m preserves a 1 m nominal separation between bottom branches;
+80 m is the candidate nominal start, and the 130 m tests remain as
+high-speed characterization. The new test additionally requires inverted
+near-apex contact, actual grounded exit, zero collision impulse, measured
+trajectory bounds and two nominal runs. Low-energy trials release throttle
+at entry and require upper-half contact loss before any collision.
+No final envelope has been certified; rerun full CI after these changes.
+
+All six measured surfaces passed at cfc5cb5a: 3 s acceleration speeds
+(m/s) and matched 6 m/s braking distances (m): asphalt 17.955/1.989,
+gravel 9.802/3.129, dirt 11.705/2.803, grass 5.221/5.137,
+sand 2.803/5.573, low_grip 2.094/13.699. Excluded-barrier traversal
+passed with zero barrier events, final z=-94.309 m, speed 29.109 m/s.

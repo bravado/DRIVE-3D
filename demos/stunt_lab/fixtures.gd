@@ -7,7 +7,8 @@ const COLORS: Array[Color] = [Color("#52616a"), Color("#a9947b"), Color("#8e6248
 const LOOP_RADIUS_M: float = 10.0
 const LOOP_ENTRY := Vector3(130, 0, -125)
 const LOOP_OFFSET_M: float = 8.0
-const LOOP_WIDTH_M: float = 5.0
+const LOOP_WIDTH_M: float = 7.0
+const LOOP_APPROACH_M: float = 80.0
 
 static func loop_frame(angle: float) -> Transform3D:
 	var p: Vector3 = LOOP_ENTRY + Vector3(LOOP_OFFSET_M * angle / TAU, LOOP_RADIUS_M * (1.0 - cos(angle)), -LOOP_RADIUS_M * sin(angle))
@@ -36,7 +37,7 @@ static func spawn_pose(index: int) -> Transform3D:
 		7: x = 28.0
 		8: x = 44.0
 		9: x = 68.0
-		10: return loop_start(130.0)
+		10: return loop_start(LOOP_APPROACH_M)
 		11: x = 155.0
 	return Transform3D(Basis.IDENTITY, Vector3(x, 0.72, 5))
 

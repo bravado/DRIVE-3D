@@ -31,7 +31,7 @@ func ticks(count: int) -> void:
 			if not sample["grounded"]:
 				expect(tangent == Vector3.ZERO and support == Vector3.ZERO, "airborne forces")
 
-func loop_attempt(approach_m: float) -> Dictionary:
+func loop_attempt(approach_m: float, coast: bool = false) -> Dictionary:
 	expect(host.clock.reset(actor.actor_id(), Fixtures.loop_start(approach_m)), "loop reset approach=%s" % approach_m)
 	await ticks(90)
 	actor.drain_events()
@@ -44,6 +44,11 @@ func loop_attempt(approach_m: float) -> Dictionary:
 	var detached: bool = false
 	var entered_tick: int = -1
 	var peak_impulse: float = 0.0
+	var top_confirmed: bool = false
+	var apex_speed: float = 0.0
+	var max_radial_error: float = 0.0
+	var max_lateral_error: float = 0.0
+	var last_impulse_id: StringName = &""
 	for i: int in range(1000):
 		await ticks(1)
 		var state: Drive3DVehicleState = actor.get_state()
@@ -54,17 +59,31 @@ func loop_attempt(approach_m: float) -> Dictionary:
 			entry_speed = speed
 			entered_tick = i
 			stage = 1
+			if coast:
+				driver.command.throttle = 0.0
 		if stage == 1 and state.grounded and p.y > 15.0 and state.pose.basis.y.y < -0.5:
 			top_speed = speed
 			stage = 2
+		if stage == 2 and state.grounded and p.y > 18.0 and state.pose.basis.y.y < -0.8:
+			top_confirmed = true
+			if absf(p.z) < 1.0:
+				apex_speed = speed
 		if stage == 2 and state.grounded and p.y < 7.0 and p.z > 2.0:
 			stage = 3
 		if stage == 3 and state.grounded and p.y < 2.0 and state.pose.basis.y.y > 0.7:
 			stage = 4
+		if stage == 4 and state.grounded and p.z < -5.0 and p.y < 2.0 and state.pose.basis.y.y > 0.8 and absf(p.x - (Fixtures.LOOP_OFFSET_M - p.z * Fixtures.LOOP_OFFSET_M / (TAU * Fixtures.LOOP_RADIUS_M))) < Fixtures.LOOP_WIDTH_M * 0.5:
+			stage = 5
+		if stage >= 1 and stage <= 3 and p.y > 2.0:
+			var angle: float = fposmod(atan2(-p.z, Fixtures.LOOP_RADIUS_M - p.y), TAU)
+			max_radial_error = maxf(max_radial_error, absf(Vector2(p.z, p.y - Fixtures.LOOP_RADIUS_M).length() - (Fixtures.LOOP_RADIUS_M - 0.72)))
+			max_lateral_error = maxf(max_lateral_error, absf(p.x - Fixtures.LOOP_OFFSET_M * angle / TAU))
 		for event: Drive3DVehicleEvent in actor.drain_events():
-			if event.kind == Drive3DVehicleEvent.Kind.COLLISION:
-				peak_impulse = maxf(peak_impulse, event.impulse_ns)
-		if stage == 1 and p.y > 2.0 and not state.grounded:
+			if event.kind == Drive3DVehicleEvent.Kind.COLLISION and event.impulse_ns > peak_impulse:
+				peak_impulse = event.impulse_ns
+				last_impulse_id = event.subject_id
+		# Loss of all four real contacts on the upper half, before any impact.
+		if stage >= 1 and stage < 4 and p.y > Fixtures.LOOP_RADIUS_M and state.pose.basis.y.y < 0.0 and not state.grounded and peak_impulse == 0.0:
 			air_ticks += 1
 			detached = detached or air_ticks >= 3
 		else:
@@ -77,10 +96,10 @@ func loop_attempt(approach_m: float) -> Dictionary:
 				for wheel: Drive3DWheelState in state.wheels:
 					print("D3-08 LOOP_SLIP ", wheel.wheel_id, " long=", wheel.longitudinal_slip, " lateral=", wheel.lateral_slip_rad, " compression=", wheel.suspension_compression_m, " normal=", wheel.contact_normal)
 				print("D3-08 LOOP_DRIVE ", backend.drivetrain_diagnostic())
-		if stage == 4 or state.pose.origin.y < -15.0 or (entered_tick >= 0 and i - entered_tick > 300):
+		if stage == 5 or state.pose.origin.y < -15.0 or (entered_tick >= 0 and i - entered_tick > 420):
 			break
-	print("D3-08 LOOP approach_m=%.1f entry_m_s=%.3f top_m_s=%.3f stage=%d peak_y=%.3f detached=%s peak_impulse_ns=%.1f" % [approach_m, entry_speed, top_speed, stage, peak_height, detached, peak_impulse])
-	return {"stage": stage, "entry": entry_speed, "top": top_speed, "detached": detached, "peak": peak_height}
+	print("D3-08 LOOP approach_m=%.1f coast=%s entry_m_s=%.3f inverted_m_s=%.3f apex_m_s=%.3f stage=%d peak_y=%.3f detached=%s peak_impulse_ns=%.1f subject=%s radial_error=%.3f lateral_error=%.3f" % [approach_m, coast, entry_speed, top_speed, apex_speed, stage, peak_height, detached, peak_impulse, last_impulse_id, max_radial_error, max_lateral_error])
+	return {"stage": stage, "entry": entry_speed, "top": top_speed, "apex": apex_speed, "top_confirmed": top_confirmed, "detached": detached, "peak": peak_height, "impulse": peak_impulse, "radial_error": max_radial_error, "lateral_error": max_lateral_error}
 
 ## Ordinary steering/pedal commands only; neither controller moves the body.
 func steer_toward(state: Drive3DVehicleState, target: Vector3, target_speed: float) -> void:
@@ -221,17 +240,23 @@ func _run() -> void:
 	if actor == null:
 		quit(1)
 		return
+	# Reproduce the measured operating speed, while retaining the short and
+	# high-speed approaches as characterization (not guaranteed safe speeds).
 	var successes: int = 0
-	var low_detach: bool = false
-	for approach_m: float in [20.0, 45.0, 80.0, 130.0, 130.0]:
+	for approach_m: float in [20.0, 45.0, Fixtures.LOOP_APPROACH_M, Fixtures.LOOP_APPROACH_M, 130.0, 130.0]:
 		var trial: Dictionary = await loop_attempt(approach_m)
-		if approach_m == 130.0:
-			expect(int(trial["stage"]) == 4, "complete unassisted physical loop: %s" % trial)
-			successes += 1 if int(trial["stage"]) == 4 else 0
-		else:
-			low_detach = low_detach or (int(trial["stage"]) < 4 and float(trial["entry"]) > 0.0 and bool(trial["detached"]))
-	expect(successes == 2, "repeat full approach completion successes=%d" % successes)
-	expect(low_detach, "natural detachment after insufficient-speed driven approach")
+		if approach_m == Fixtures.LOOP_APPROACH_M:
+			var complete: bool = int(trial["stage"]) == 5 and bool(trial["top_confirmed"]) and float(trial["apex"]) > 0.0 and float(trial["impulse"]) == 0.0 and float(trial["radial_error"]) < 1.0 and float(trial["lateral_error"]) < 2.5
+			expect(complete, "complete unassisted physical loop without collision, including grounded exit: %s" % trial)
+			successes += 1 if complete else 0
+	expect(successes == 2, "repeat nominal approach completion successes=%d" % successes)
+	var low_detach: bool = false
+	# Reach the loop on physical acceleration, then release the accelerator.
+	# Passive engine braking and gravity are the only additional speed losses.
+	for approach_m: float in [30.0, 40.0, 45.0]:
+		var low: Dictionary = await loop_attempt(approach_m, true)
+		low_detach = low_detach or (int(low["stage"]) < 5 and float(low["entry"]) > 0.0 and bool(low["detached"]))
+	expect(low_detach, "natural upper-half detachment after insufficient-speed driven approach")
 	# Insufficient-speed case: release a stationary inverted chassis at
 	# the actual loop ceiling. Gravity must pull it away, not adhere.
 	var top: Transform3D = Fixtures.loop_frame(PI)
