@@ -68,7 +68,7 @@ func silence() -> void:
 func update_sample(state: Drive3DVehicleState, caps: Drive3DBackendCapabilities,
 		detail: Drive3DPresentationSample, tuning: Drive3DPresentationDefinition,
 		shifted: bool, paused: bool) -> void:
-	if paused or state == null or muted:
+	if paused or state == null or muted or not is_finite(volume) or volume <= 0.0:
 		silence()
 		return
 	_enabled = true
@@ -134,10 +134,12 @@ func _apply() -> void:
 				p.call("play")
 
 func _process(_delta: float) -> void:
-	if muted or volume <= 0.0:
+	if muted or volume <= 0.0 or not is_finite(volume):
 		silence()
 	else:
 		_apply()
+		if _voices.size() == 5:
+			_voices[4].set("volume_db", linear_to_db(maxf(0.0001,clampf(volume,0.0,1.0)*_gain[4])))
 
 func voice_count() -> int:
 	return _voices.size()

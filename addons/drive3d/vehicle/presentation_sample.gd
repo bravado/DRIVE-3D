@@ -26,7 +26,9 @@ static func for_state(state: Drive3DVehicleState) -> Drive3DPresentationSample:
 ## propulsion demand, not a measured external force. The diagnostic has no ID.
 static func from_diagnostic(state: Drive3DVehicleState, data: Dictionary, peak_torque: float) -> Drive3DPresentationSample:
 	var s := for_state(state)
-	if data.get("gear") != state.gear or not is_equal_approx(float(data.get("rpm", -1.0)), state.engine_rpm):
+	if not (data.get("rpm") is float or data.get("rpm") is int):
+		return s
+	if data.get("gear") != state.gear or not is_equal_approx(float(data["rpm"]), state.engine_rpm):
 		return s
 	if not is_finite(peak_torque) or peak_torque <= 0.0:
 		return s

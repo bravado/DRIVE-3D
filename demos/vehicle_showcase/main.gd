@@ -226,24 +226,24 @@ func _present(ok: bool) -> void:
 		view.effects.enabled = _effects.button_pressed
 		view.effects.observer_position_m = camera.global_position
 		view.present(state, actor.get_capabilities(), detail, actor.drain_events(), paused)
-	var actor: Drive3DVehicleActor = actors[_selected]
-	var state: Drive3DVehicleState = actor.get_state()
+	var selected_actor: Drive3DVehicleActor = actors[_selected]
+	var selected_state: Drive3DVehicleState = selected_actor.get_state()
 	var cut: bool = _camera_cut or _current_state == null
 	if _current_state != null:
-		cut = cut or _current_state.actor_id != state.actor_id or _current_state.generation != state.generation or state.tick <= _current_state.tick
+		cut = cut or _current_state.actor_id != selected_state.actor_id or _current_state.generation != selected_state.generation or selected_state.tick <= _current_state.tick
 	if cut:
 		camera.clear_target()
-	camera.present(state, actor.get_capabilities(), Drive3DContract.DELTA_SECONDS)
-	_previous_state = state if cut else _current_state
-	_current_state = state
+	camera.present(selected_state, selected_actor.get_capabilities(), Drive3DContract.DELTA_SECONDS)
+	_previous_state = selected_state if cut else _current_state
+	_current_state = selected_state
 	_previous_camera = camera.global_transform if cut else _current_camera
 	_current_camera = camera.global_transform
 	_camera_cut = false
 	_status.text = "%s  |  %s  |  %03.0f km/h\nGear %s   %4.0f RPM   %s\nImpacts / indicators: %s / N/A" % [
-		_model_select.get_item_text(_selected), CAMERA_NAMES[_mode], state.speed_m_s()*3.6,
-		"R" if state.gear < 0 else ("N" if state.gear == 0 else str(state.gear)), state.engine_rpm,
+		_model_select.get_item_text(_selected), CAMERA_NAMES[_mode], selected_state.speed_m_s()*3.6,
+		"R" if selected_state.gear < 0 else ("N" if selected_state.gear == 0 else str(selected_state.gear)), selected_state.engine_rpm,
 		"PAUSED" if host.clock.is_paused() else "LIVE",
-		"ON" if actor.get_capabilities().supports(Drive3DBackendCapabilities.Feature.COLLISION_EVENTS) else "N/A"]
+		"ON" if selected_actor.get_capabilities().supports(Drive3DBackendCapabilities.Feature.COLLISION_EVENTS) else "N/A"]
 
 func _process(_delta: float) -> void:
 	if _current_state == null or _previous_state == null:
@@ -315,6 +315,7 @@ func _build_ui() -> void:
 	_effects.text = "FX"
 	_effects.button_pressed = true
 	_source.text = "Touch"
+	_source.button_pressed = DisplayServer.is_touchscreen_available()
 	for c: CheckButton in [_mute,_effects,_source]:
 		c.focus_mode = Control.FOCUS_NONE
 		settings_row.add_child(c)
@@ -340,6 +341,7 @@ func _build_ui() -> void:
 	_touch_overlay.draw.connect(_draw_touch)
 	_touch_overlay.visible = false
 	_sync_settings()
+	_pending_source = _source.button_pressed
 	_layout()
 
 func _gear(request: Drive3DDrivingCommand.GearRequest) -> void:

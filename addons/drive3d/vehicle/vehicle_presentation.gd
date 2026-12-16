@@ -201,6 +201,9 @@ func present(state: Drive3DVehicleState, caps: Drive3DBackendCapabilities,
 		elif not contiguous:
 			_previous_spin.assign(_spin)
 			effects.clear()
+	if same_tick and paused:
+		_previous = _current.snapshot()
+		_previous_spin.assign(_spin)
 	visible = true
 	_paused = paused
 	_lights(state, caps, detail)
