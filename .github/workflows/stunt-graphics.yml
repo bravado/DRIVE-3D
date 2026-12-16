@@ -1,0 +1,36 @@
+name: D3-08 Stunt Lab graphics
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'addons/drive3d/**'
+      - 'demos/stunt_lab/**'
+      - 'tools/capture_stunt_lab.gd'
+      - '.github/workflows/stunt-graphics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stunt-graphics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pinned editor
+        env:
+          INSTALL_EXPORT_TEMPLATES: 'false'
+        run: bash ci/install-godot.sh
+      - run: make import
+      - name: Render and exercise Stunt Lab
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          python3 tools/run_checked.py --log build/logs/stunt-graphics.log --marker DRIVE3D_STUNT_GRAPHICS_OK --timeout 90 -- xvfb-run -a -s '-screen 0 1600x1000x24' .toolchain/bin/godot --audio-driver Dummy --path . --script res://tools/capture_stunt_lab.gd
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stunt-graphics-evidence
+          path: |
+            build/logs/
+            build/evidence/
+          retention-days: 7

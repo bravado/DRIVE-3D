@@ -1,0 +1,175 @@
+# D3-08 — Surface, collision and stunt candidate
+
+Foundation: f6a6456a584d1d5fbf66ddbec9e34de08b9a25f1 (production drivetrain PR #25).
+This is a candidate, not a certified speed envelope. No new dynamics owner,
+project main scene, runtime editor, track-following force or adhesion mode.
+
+## Material API (additive)
+Drive3DSurfaceDefinition.grip_multiplier remains longitudinal grip and
+the isotropic default. lateral_grip_multiplier = -1 inherits that value;
+a finite nonnegative explicit value sets independent lateral grip.
+lateral_grip() resolves the inherited value. rolling_resistance and
+effects_tags remain compatible. Drive3DSurfaceCatalog.standard() produces
+independent copies of six candidate materials:
+
+| ID | Longitudinal | Lateral | Rolling | Effects tags |
+|---|---:|---:|---:|---|
+| asphalt | 1 | 1 | .015 | asphalt, tire_marks |
+| gravel | .65 | .55 | .04 | gravel, dust |
+| dirt | .75 | .65 | .045 | dirt, dust |
+| grass | .43 | .35 | .055 | grass |
+| sand | .40 | .30 | .13 | sand, dust |
+| low_grip | .16 | .12 | .01 | low_grip |
+
+These are authoring values, **not measured material coefficients**.
+replace(Array[Drive3DSurfaceDefinition]) validates the entire set and
+rejects duplicates atomically; contains(id) and resolve(id) support the
+existing PhysicalDynamics callbacks. resolve returns detached copies.
+Treat the catalog as immutable during an active session. Configure:
+
+    var catalog := Drive3DSurfaceCatalog.standard()
+    backend.surface_exists = catalog.contains
+    backend.surface_properties = catalog.resolve
+
+Track owners may instead resolve against their authored track definition.
+Only the actual ray-hit collider metadata drive3d_surface_id is read.
+Unknown/malformed/unresolved IDs remain empty with neutral material tuning.
+Four wheels can use four materials without merging their grip values.
+Combined demand is bounded by a per-wheel friction ellipse; isotropic
+inputs follow the original solver path exactly. Material and effective
+grip are bounded as before (4; rolling resistance .3). Diagnostics in
+force_samples() add longitudinal_grip, lateral_grip, rolling_resistance;
+legacy grip_limit_n remains an upper bound on vector magnitude. These
+refer to the pre-integration contact, while WheelState refers to the
+committed pose. Existing actor SURFACE_CHANGED events identify the wheel
+and old/new IDs, including contact acquisition and loss. Effects use the
+catalog and committed wheel telemetry, not mesh names or track hints.
+
+## Collision observations
+Existing event schema is unchanged: COLLISION, actor_id, subject_id,
+tick, sequence, generation, position_m (world metres), impulse_ns (N s).
+PhysicalDynamics now advertises COLLISION_EVENTS. Chassis bodies publish
+their stable actor ID as drive3d_collision_id. Give every custom world
+collider a unique authored StringName or String using this metadata.
+TrackBuilder automatically names strip contacts using track/piece IDs
+(length-prefixed) and strip index; imported bodies use the corresponding
+trusted scene hierarchy ordinal. Keep the authored topology fixed for
+replay. IDs must be unique across world colliders and actor IDs in the
+session. Unidentified contacts remain physically solid but emit no event;
+there is no unstable RID, instance ID or node-name fallback.
+
+The normal engine integrator reports contact collider position and impulse
+vector; the observer selects the strongest positive finite contact per
+subject (magnitude, not sum), sorted by subject, per integration. It does
+not change the body state. The actor stamps and independently coalesces
+observations per committed tick. Persistent impacts can produce events in
+successive ticks; effects should apply their own threshold/cooldown.
+Two colliding vehicles may emit separate actor-relative events.
+Unknown/unreported/truncated engine contacts cannot be fabricated.
+max_reported_contacts (1..128, default 32) bounds the engine report.
+continuous_collision (default true) configures RigidBody3D.continuous_cd.
+Defaults: ground layer 1, chassis layer 2/mask 3, wheel mask 1; lab barriers
+layer 4 and chassis mask 7. Wheel support is still static ray contact only.
+CCD is mitigation, not a no-tunneling guarantee; angular motion, thin
+geometry, concave seams and high speeds require measurement on each engine.
+
+## Stunts and recovery
+Stunt Lab uses actual static collider boxes and the shared TrackBuilder
+for curved ramp, bank, loop and twisted hill. The gap has no collider.
+Gravity, suspension and tire forces act exactly through the current
+PhysicalDynamics. There is no snap, injected traction, or airborne
+adhesion in any profile. Wheel contacts use local down and actual
+triangle normals; suspension is compression-only. Reset is explicit:
+can_recover_at(pose) is an optional tick-boundary preflight that checks
+proper pose, all actual convex chassis shapes for overlap under the
+chassis mask, and all wheel rays for static support. It has no mutation
+or reserved occupancy guarantee; call clock.reset immediately at the
+same boundary if true. Caller selects authored recovery checkpoints.
+Normal clock.reset remains compatible (including test air/inverted
+poses); never use reset to make a stunt succeed. The preflight does not
+guarantee escape from moving traffic after reset or future support.
+
+Reference loop radius 10 m, 240 sampled segments, 10 m road width,
+130 m approach. Ideal point mass requires v_top >= sqrt(gR) = 9.90 m/s
+(35.7 km/h) and an energy-only entry v_bottom >= sqrt(5gR) = 22.15 m/s
+(79.7 km/h). This ignores suspension/contact offsets, drivetrain work,
+drag, geometry transition and body collisions. **These are analytic
+lower-bound estimates, not a measured successful speed.** The loop is
+planar with a shared bottom tangent; the flat exit below the rising arc
+is not a welded junction. Entry/exit transitions, chassis pitch and
+single-ray contact loss can prevent completion. The actual minimum
+successful speed and repeatability are not established. The regression
+requires ascent, inverted contact, descent and upright return; it fails
+if completion is not observed. The low-speed test releases a stationary
+inverted car at the real ceiling; it is not a failed low-speed full
+approach or a measured impact-induced rollover.
+
+## Tests and measured results
+    make toolchain
+    make test SUITE=tests/physics/stunts/test_surfaces.gd
+    make test SUITE=tests/physics/stunts/test_impacts.gd
+    make test SUITE=tests/physics/stunts/test_stunt_motion.gd
+    make test SUITE=tests/physics/stunts/test_stunt_lab.gd
+    make check
+    make smoke-native
+    make smoke-web
+
+Logs print D3-08 SURFACE (3-second speed, matched 6 m/s braking distance),
+BARRIER (peak speed, impulse, minimum center Z), VEHICLES (both impulse
+reports and target motion), JUMP (launch speed, airborne ticks, apex and
+landing), BANK (contact tilt and displacement), LOOP (entry/top speed and
+completion stage), DETACH (fall distance). No existing assertions have
+been removed. Additional gates needed: full speed sweep and repeatability,
+actual driven low-speed loop failure, impact-induced rollover, collision
+mask negative case, per-material measurements for the remaining four
+materials, actual cornering completion and true trajectory envelope.
+The candidate test suite has not run in the authoring environment: no
+Godot executable or direct GitHub DNS. No measured result, native/Web
+pass, screenshot or owner acceptance is claimed. Hosted CI is required
+and any failing candidate gate must be fixed before ready-for-review.
+
+## Native and Web playtest
+    make run RUN_ARGS="res://demos/stunt_lab/main.tscn"
+
+W/S throttle/brake, A/D steer, Q/E shift, Space handbrake, 1/2/3 reverse/
+neutral/drive; R recover, P pause, C camera. Select one of 12 locations.
+Independent automatic checkbox and stunt/arcade tire settings respawn
+at the selected checkpoint. The arcade profile does not add adhesion.
+Compare left/right materials on Split grip, accelerate and brake from
+equal speeds on each lane. Drive toward the orange barrier, observe
+impulse and contact point. Choose Jump, accelerate straight, inspect
+ramp, airborne and landing. Choose Banked bend, steer right and inspect
+normal/support arrows. Choose Loop, full throttle along the approach
+with straight steering; record entry speed, top speed and completion.
+Repeat from progressively shorter approaches using a separate test
+fixture; no resets during traversal. Choose Twist/hill, drive through
+local bank changes. Recover after leaving the road or overturning.
+Green rays/contact, yellow normals, cyan support, magenta tire force,
+orange no contact. Verify pause and reset; camera modes are presentation
+only. Keyboard demo; touch controls and mobile layout not validated.
+
+For actual native/Web exported lab, use a disposable checkout and
+temporarily set project.godot run/main_scene to
+res://demos/stunt_lab/main.tscn; do not commit this change. Run make linux
+then build/linux/drive3d.x86_64, or make serve-web and open the printed
+loopback URL (default http://127.0.0.1:8765/). Inspect real rendered
+geometry, controls, console, wheel data and recovery; restore project
+settings afterward. The ordinary smoke targets boot the bootstrap,
+not Stunt Lab. Desktop graphical script:
+
+    mkdir -p build/evidence
+    xvfb-run -a .toolchain/bin/godot --audio-driver Dummy --path . --script res://tools/capture_stunt_lab.gd
+
+The independent Stunt Lab graphics workflow runs this with nonblank
+framebuffer checks, keyboard driving, GUI transmission/camera/pause
+interaction and capture artifacts. Automated rendering does not certify
+manual driving feel or Web-specific gameplay.
+
+## Integration handoff
+D3-11: no event kind or numeric enum changes, no new serialized event
+fields. Persist the actor-stamped existing collision fields and unchanged
+surface transitions, do not reconstruct impulses or dedupe across actors.
+D3-12: surface tags, wheel slip, actual contact normals and force samples
+drive visual/audio effects; strongest reported collision impulse is a
+per-tick event, not cumulative damage. Use independent impact thresholds
+and pooling; no physics changes from presentation.
