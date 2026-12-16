@@ -60,7 +60,7 @@ func start(session_id: String, seed: int, track_signature: String, bindings: Dic
 		"session": session_id, "seed": str(seed), "metadata": metadata.duplicate(true),
 		"compatibility": {"engine": Codec.engine(), "track": track_signature, "participants": participants},
 		"frames": []}
-	_bytes = JSON.stringify(JSON.stringify(_document, "", true, true)).to_utf8_buffer().size() + 256
+	_bytes = JSON.stringify(JSON.stringify(Codec.wire_data(_document), "", true, true)).to_utf8_buffer().size() + 256
 	_stopped = false
 	return true
 
@@ -151,7 +151,7 @@ func capture(tick: int, event_batches: Dictionary = {}) -> bool:
 	var frame: Dictionary = {"tick": tick, "actors": entries}
 	# Account for JSON escaping in the outer checksummed envelope; bounded
 	# incrementally rather than serializing the entire run on every tick.
-	var size: int = JSON.stringify(JSON.stringify(frame, "", true, true)).to_utf8_buffer().size() + 1
+	var size: int = JSON.stringify(JSON.stringify(Codec.wire_data(frame), "", true, true)).to_utf8_buffer().size() + 1
 	if _bytes + size > Codec.MAX_BYTES:
 		return _fail("Recording byte limit reached")
 	_bytes += size

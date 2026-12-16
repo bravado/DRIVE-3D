@@ -106,7 +106,12 @@ Schema 2 appends an ordered intent-ID array to commands (max 64, IDs 1–9).
 Events are [kind, actor, subject, tick, sequence, generation, position,
 impulse, previous_surface, surface, from_path, to_path, maneuver, indicator,
 indicator_since_tick, offset_s] in schema 2. Nonlogical rows carry empty/default
-extensions. Schema 1 retains six command fields, ten event fields and kinds
+extensions. Schema 2 serializes fractional numeric values as `~d3f:` followed by 16
+lowercase hex characters (eight little-endian IEEE-754 binary64 bytes).
+Strings beginning `~d3` are escaped with `~d3s:`. Dictionary keys are not
+escaped. Bounded integral values remain JSON numbers. This preserves exact
+logical offsets and states across Godot JSON parsing without tolerances.
+Schema 1 retains six command fields, ten event fields and kinds
 0–11 only. Readers reject mixed versions and unsupported versions; writers
 produce schema 2. Legacy trajectories require the same trusted manifest. Actor/event identity remains scoped to
 the recording session, not a globally unique string by itself. Event

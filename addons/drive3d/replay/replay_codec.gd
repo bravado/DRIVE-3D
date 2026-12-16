@@ -231,3 +231,66 @@ static func equal_data(a: Variant, b: Variant) -> bool:
 				return false
 		return true
 	return a == b
+
+## Schema 2 stores fractional binary64 values exactly. Godot JSON's
+## decimal parser is not guaranteed to recover identical binary bits.
+## String values beginning with the reserved prefix are escaped; dictionary
+## keys are unchanged. Integers in the bounded domain remain JSON numbers.
+const WIRE_PREFIX: String = "~d3"
+
+static func wire_data(value: Variant) -> Variant:
+	if value is float and floor(value) != value:
+		var bytes := PackedByteArray()
+		bytes.resize(8)
+		bytes.encode_double(0, value)
+		return "~d3f:" + bytes.hex_encode()
+	if value is String and value.begins_with(WIRE_PREFIX):
+		return "~d3s:" + value
+	if value is Array:
+		var result: Array = []
+		for item: Variant in value:
+			result.append(wire_data(item))
+		return result
+	if value is Dictionary:
+		var result: Dictionary = {}
+		for key: Variant in value:
+			result[key] = wire_data(value[key])
+		return result
+	return value
+
+static func unwire_data(value: Variant, errors: Array) -> Variant:
+	if value is String and value.begins_with(WIRE_PREFIX):
+		if value.begins_with("~d3s:") and value.substr(5).begins_with(WIRE_PREFIX):
+			return value.substr(5)
+		if value.begins_with("~d3f:"):
+			var hex: String = value.substr(5)
+			if hex.length() == 16:
+				var valid: bool = true
+				for i: int in range(16):
+					if not hex.substr(i, 1) in "0123456789abcdef":
+						valid = false
+				if valid:
+					var bytes: PackedByteArray = hex.hex_decode()
+					var decoded: float = bytes.decode_double(0)
+					if is_finite(decoded) and floor(decoded) != decoded:
+						return decoded
+		errors.append("Invalid schema 2 numeric/string tag")
+		return null
+	if value is float and (not is_finite(value) or floor(value) != value):
+		errors.append("Fractional schema 2 number must use lossless tag")
+		return null
+	if value is Array:
+		var result: Array = []
+		for item: Variant in value:
+			result.append(unwire_data(item, errors))
+			if not errors.is_empty():
+				return null
+		return result
+	if value is Dictionary:
+		var result: Dictionary = {}
+		for key: Variant in value:
+			result[key] = unwire_data(value[key], errors)
+			if not errors.is_empty():
+				return null
+		return result
+	return value

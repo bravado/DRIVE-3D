@@ -66,6 +66,16 @@ func _run() -> void:
 	check(decoded.ok and Codec.equal_data(decoded.get("document", {}).get("frames", []), doc.frames), "Logical full archive round-trip: " + str(decoded.get("error", "")))
 	var fresh := Drive3DLogicalTraffic.new()
 	check(Verifier.verify(doc, defs, graph, fresh, {"player": _backend(graph, fresh)}, 42, ruleset), "Real deterministic logical reproduction")
+	if decoded.ok:
+		fresh = Drive3DLogicalTraffic.new()
+		check(Verifier.verify(decoded.document, defs, graph, fresh, {"player": _backend(graph, fresh)}, 42, ruleset), "Deterministic reproduction of decoded wire data")
+	var numbers: Array = [0.007, 0.000000000000000123, -0.12345678901234567, "~d3f:not-a-number", "~d3s:hello"]
+	var errors: Array = []
+	check(Codec.equal_data(Codec.unwire_data(JSON.parse_string(JSON.stringify(Codec.wire_data(numbers))), errors), numbers) and errors.is_empty(), "Exact binary64 and escaped string round trip")
+	for malformed: Variant in ["~d3f:bad", "~d3f:000000000000f07f", "~d3s:unescaped", 0.125]:
+		errors.clear()
+		Codec.unwire_data(malformed, errors)
+		check(not errors.is_empty(), "Reject malformed/nonfinite/raw fractional wire value: " + str(malformed))
 	fresh = Drive3DLogicalTraffic.new()
 	fresh.minimum_center_gap_m = 7.0
 	check(not Verifier.verify(doc, defs, graph, fresh, {"player": _backend(graph, fresh)}, 42, ruleset), "Reject different traffic configuration")

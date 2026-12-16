@@ -40,7 +40,7 @@ static func encode(document: Dictionary, expected: Dictionary, definitions: Dict
 	var validation: Dictionary = validate(document, expected, definitions)
 	if not validation.ok:
 		return ""
-	var payload: String = JSON.stringify(document, "", true, true)
+	var payload: String = JSON.stringify(Codec.wire_data(document) if int(document.version) == 2 else document, "", true, true)
 	var raw: String = JSON.stringify({"payload": payload, "sha256": payload.sha256_text()}, "", true)
 	return raw if raw.to_utf8_buffer().size() <= Codec.MAX_BYTES else ""
 
@@ -53,7 +53,13 @@ static func decode(raw: String, expected: Dictionary, definitions: Dictionary) -
 	var payload: String = envelope.payload
 	if payload.sha256_text() != envelope.sha256:
 		return failure("Checksum mismatch")
-	return validate(_parse(payload), expected, definitions)
+	var parsed: Variant = _parse(payload)
+	if parsed is Dictionary and parsed.get("version") == 2:
+		var errors: Array = []
+		parsed = Codec.unwire_data(parsed, errors)
+		if not errors.is_empty():
+			return failure(str(errors[0]))
+	return validate(parsed, expected, definitions)
 
 static func validate(doc: Variant, expected: Dictionary, definitions: Dictionary) -> Dictionary:
 	if not Codec.keys(doc, ["version", "tick_rate", "session", "seed", "metadata", "compatibility", "frames"]):
