@@ -123,3 +123,7 @@ not actual pixels, audibility or touch hardware.
 Authoring environment has GitHub write access but no Godot binary or direct
 repository network; local headless, full regression, native/Web and visual
 tests were not executed here. Hosted CI and owner graphical acceptance required.
+
+### Integration follow-up
+
+Showcase shutdown is requested from the UI/host and committed at the next physics boundary; never call shutdown after an arbitrary render frame. Independent assertions report actor state, camera attachment, viewport bounds, input transfer and audio lifecycle. The Xvfb gate captures setup and chase/cockpit at desktop and both mobile orientations and each vehicle model. Dummy audio verifies lifecycle only, not audibility or sound quality. Logical indicator events (kind 15) are accepted only for matching assisted actor/generation/tick, validated against the merged event contract, and retain the committed start tick for the 30/30 blink cadence. A discontinuous replay seek needs an explicit matching indicator sidecar or matching committed event; no inferred indicator state. Collision/rolling effects remain capability-gated and use measured contact/event data from the simulation owner. #27 and #28 must be integrated and tested together before claiming end-to-end collision or replay presentation.

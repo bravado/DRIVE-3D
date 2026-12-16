@@ -72,7 +72,9 @@ func update_sample(state: Drive3DVehicleState, caps: Drive3DBackendCapabilities,
 		silence()
 		return
 	_enabled = true
-	_gain.fill(0.0)
+	# Preserve the gain of an in-flight one-shot across committed samples.
+	for i: int in range(4):
+		_gain[i] = 0.0
 	if caps.supports(Drive3DBackendCapabilities.Feature.DRIVETRAIN) and state.engine_rpm > 0.0:
 		var high: float = clampf((state.engine_rpm - tuning.drivetrain.idle_rpm) / maxf(1.0, tuning.drivetrain.redline_rpm - tuning.drivetrain.idle_rpm), 0.0, 1.0)
 		var load_value: float = detail.load_fraction if detail != null and detail.has_drivetrain_detail else 0.0

@@ -17,6 +17,8 @@ var _pending_tuning: bool = false
 var _pending_reset: bool = false
 var _pending_pause: bool = false
 var _pending_source: bool = false
+var _shutdown_requested: bool = false
+var shutdown_complete: bool = false
 var _serial: int = 0
 var _surface_catalog: Dictionary = {}
 var _previous_camera := Transform3D.IDENTITY
@@ -71,7 +73,7 @@ func _ready() -> void:
 	add_child(host)
 	add_child(_router)
 	add_child(camera)
-	camera.current = true
+	camera.make_current()
 	camera.near = 0.025
 	camera.far = 350.0
 	for i: int in range(3):
@@ -165,7 +167,19 @@ func _select_camera(index: int) -> void:
 		if views[i] != null:
 			views[i].set_cockpit_view(i == _selected and _mode == Drive3DCameraProfile.Mode.COCKPIT)
 
+func request_shutdown() -> void:
+	_shutdown_requested = true
+
 func _boundary(_tick: int, ok: bool) -> void:
+	if _shutdown_requested:
+		if host.shutdown():
+			for view: Drive3DVehiclePresentation in views:
+				if is_instance_valid(view):
+					view.clear_target()
+			camera.clear_target()
+			shutdown_complete = true
+			set_process(false)
+		return
 	if _pending_select >= 0 and _pending_select != _selected:
 		var next: int = _pending_select
 		if host.clock.transfer_controller(actors[_selected].actor_id(), null):
@@ -278,6 +292,8 @@ func _build_ui() -> void:
 	_panel.position = Vector2(6,6)
 	var ui := VBoxContainer.new()
 	_panel.add_child(ui)
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.custom_minimum_size.x = 240
 	ui.add_child(_status)
 	_model_select.add_item("City hatchback")
 	_model_select.add_item("Arcade stock")
@@ -332,6 +348,7 @@ func _build_ui() -> void:
 	volume_row.add_child(label)
 	volume_row.add_child(_volume)
 	_settings.visible = false
+	_settings.visibility_changed.connect(_layout)
 	_touch.regions.clear()
 	for i: int in range(5):
 		_touch.regions[[&"left",&"right",&"handbrake",&"brake",&"throttle"][i]] = Rect2(0.02+i*0.195,0.78,0.18,0.20)
@@ -361,6 +378,8 @@ func _layout() -> void:
 	var target := Vector2i(390,640) if get_window().size.x < get_window().size.y else Vector2i(640,360)
 	if get_window().content_scale_size != target:
 		get_window().content_scale_size = target
+	_panel.reset_size()
+	_panel.size.x = maxf(_panel.get_combined_minimum_size().x, minf(350.0, get_viewport().get_visible_rect().size.x - 12.0))
 	_touch_overlay.queue_redraw()
 
 func _draw_touch() -> void:

@@ -21,6 +21,8 @@ var _current: Drive3DVehicleState
 var _previous_spin: Array[float] = []
 var _spin: Array[float] = []
 var _event_sequence: int = -1
+var _logical_indicator: Drive3DPresentationSample.Indicator = Drive3DPresentationSample.Indicator.OFF
+var _logical_indicator_since: int = -1
 var _paused: bool = false
 var _caps: Drive3DBackendCapabilities
 
@@ -159,6 +161,8 @@ func clear_target() -> void:
 	_current = null
 	_previous = null
 	_event_sequence = -1
+	_logical_indicator = Drive3DPresentationSample.Indicator.OFF
+	_logical_indicator_since = -1
 	_spin.fill(0.0)
 	_previous_spin.fill(0.0)
 	audio.silence()
@@ -169,11 +173,16 @@ func clear_target() -> void:
 func _lights(state: Drive3DVehicleState, caps: Drive3DBackendCapabilities, detail: Drive3DPresentationSample) -> void:
 	var brake: bool = detail != null and detail.has_brake and detail.brake_fraction > 0.01
 	var reverse: bool = state != null and caps != null and caps.supports(Drive3DBackendCapabilities.Feature.DRIVETRAIN) and state.gear == -1
-	var blink: bool = state != null and state.tick % 60 < 30 and detail != null and detail.has_indicator
+	var indicator: Drive3DPresentationSample.Indicator = _logical_indicator
+	var since: int = _logical_indicator_since
+	if detail != null and detail.has_indicator:
+		indicator = detail.indicator
+		since = detail.indicator_since_tick
+	var blink: bool = state != null and indicator != Drive3DPresentationSample.Indicator.OFF and (state.tick - maxi(0, since)) % 60 < 30
 	for i: int in range(_brake_lamps.size()):
 		_brake_lamps[i].emission_enabled = brake
 		_reverse_lamps[i].emission_enabled = reverse
-		_indicator_lamps[i].emission_enabled = blink and (detail.indicator == Drive3DPresentationSample.Indicator.HAZARD or (i == 0 and detail.indicator == Drive3DPresentationSample.Indicator.LEFT) or (i == 1 and detail.indicator == Drive3DPresentationSample.Indicator.RIGHT))
+		_indicator_lamps[i].emission_enabled = blink and (indicator == Drive3DPresentationSample.Indicator.HAZARD or (i == 0 and indicator == Drive3DPresentationSample.Indicator.LEFT) or (i == 1 and indicator == Drive3DPresentationSample.Indicator.RIGHT))
 
 ## Invoke at committed boundary only, or with a detached replay snapshot.
 ## Rewind, generation/actor change and skipped frames snap instead of inventing motion.
@@ -206,7 +215,9 @@ func present(state: Drive3DVehicleState, caps: Drive3DBackendCapabilities,
 		_previous_spin.assign(_spin)
 	visible = true
 	_paused = paused
-	_lights(state, caps, detail)
+	if not contiguous and not same_tick:
+		_logical_indicator = Drive3DPresentationSample.Indicator.OFF
+		_logical_indicator_since = -1
 	var shifted: bool = contiguous and caps.supports(Drive3DBackendCapabilities.Feature.DRIVETRAIN) and _previous.gear != state.gear
 	audio.update_sample(state, caps, detail, _tuning, shifted, paused)
 	effects.update_sample(state, caps, _tuning, paused)
@@ -216,11 +227,15 @@ func present(state: Drive3DVehicleState, caps: Drive3DBackendCapabilities,
 		if event == null or event.actor_id != state.actor_id or event.generation != state.generation or event.tick != state.tick or event.sequence <= _event_sequence:
 			continue
 		_event_sequence = event.sequence
+		if event.kind == Drive3DVehicleEvent.Kind.LOGICAL_INDICATOR_CHANGED and caps.kind == Drive3DBackendCapabilities.Kind.ASSISTED and event.is_valid_logical(state.tick):
+			_logical_indicator = Drive3DPresentationSample.Indicator.LEFT if event.indicator == &"left" else (Drive3DPresentationSample.Indicator.RIGHT if event.indicator == &"right" else Drive3DPresentationSample.Indicator.OFF)
+			_logical_indicator_since = event.indicator_since_tick
 		if not contiguous:
 			continue
 		effects.consume_event(event, state, caps)
 		if event.kind == Drive3DVehicleEvent.Kind.COLLISION and caps.supports(Drive3DBackendCapabilities.Feature.COLLISION_EVENTS) and event.position_m.is_finite() and is_finite(event.impulse_ns) and event.impulse_ns > 0.0:
 			audio.one_shot(true, clampf(event.impulse_ns/2000.0,0.05,1.0))
+	_lights(state, caps, detail)
 	render(1.0)
 	return true
 

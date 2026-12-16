@@ -13,6 +13,8 @@ var limiter: bool = false
 var engine_braking: bool = false
 var has_indicator: bool = false
 var indicator: Indicator = Indicator.OFF
+## -1 retains the legacy global blink phase for explicit sidecars.
+var indicator_since_tick: int = -1
 var has_brake: bool = false
 
 static func for_state(state: Drive3DVehicleState) -> Drive3DPresentationSample:
@@ -49,4 +51,5 @@ func matches(state: Drive3DVehicleState) -> bool:
 	return actor_id == state.actor_id and tick == state.tick and generation == state.generation \
 		and is_finite(load_fraction) and load_fraction >= 0.0 and load_fraction <= 1.0 \
 		and is_finite(brake_fraction) and brake_fraction >= 0.0 and brake_fraction <= 1.0 \
-		and indicator >= Indicator.OFF and indicator <= Indicator.HAZARD
+		and indicator >= Indicator.OFF and indicator <= Indicator.HAZARD \
+		and indicator_since_tick >= -1 and indicator_since_tick <= state.tick
