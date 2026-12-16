@@ -213,3 +213,10 @@ Slope may drift with provisional damping. Chassis collision is coarse
 and handled by the engine; collision event reporting is deferred.
 Numerical tolerances are candidate gates; tune after evidence, not
 by weakening assertions to hide a phase or stability problem.
+
+## D3-05 supersession
+
+The provisional tangent policy described above is historical. D3-05 replaces it;
+see [handling API](handling-api.md) for current drivetrain, tire telemetry, lab
+controls and test commands. Chassis geometry, contact and engine-phase ownership
+remain unchanged. Linear damping is replaced by explicit aerodynamic drag.

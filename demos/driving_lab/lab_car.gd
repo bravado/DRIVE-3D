@@ -7,8 +7,8 @@ static func definition() -> Drive3DVehicleDefinition:
 	result.mass_kg = 1050.0
 	result.center_of_mass_m = Vector3(0, -0.10, 0)
 	result.chassis_size_m = Vector3(1.65, 0.45, 3.4)
-	result.max_drive_torque_nm = 700.0
-	result.max_brake_torque_nm = 1600.0
+	result.max_drive_torque_nm = 260.0
+	result.max_brake_torque_nm = 4200.0
 	result.handling.max_steering_rad = 0.48
 	for i: int in range(4):
 		var wheel := Drive3DWheelDefinition.new()
@@ -25,6 +25,13 @@ static func definition() -> Drive3DVehicleDefinition:
 		result.wheels.append(wheel)
 	return result
 
+
+# Presentation-only dimensions: the eye is comfortably below the roof
+# underside (0.60 m) and behind the instrument panel.
+const COCKPIT_EYE_M := Vector3(-0.30, 0.46, 0.34)
+const COCKPIT_AIM_M := Vector3(-0.30, 0.20, -8.0)
+const HOOD_EYE_M := Vector3(0.0, 0.38, -1.20)
+const HOOD_AIM_M := Vector3(0.0, 0.20, -9.0)
 
 static func material(color: Color) -> StandardMaterial3D:
 	var result := StandardMaterial3D.new()
@@ -47,8 +54,30 @@ static func box(parent: Node3D, size: Vector3, position: Vector3, color: Color) 
 static func visual(value: Drive3DVehicleDefinition) -> Node3D:
 	var car := Node3D.new()
 	box(car, value.chassis_size_m, Vector3.ZERO, Color("#e25c36"))
-	box(car, Vector3(1.32, 0.42, 1.55), Vector3(0, 0.40, 0.20), Color("#324c62"))
-	box(car, Vector3(1.38, 0.10, 1.60), Vector3(0, 0.65, 0.20), Color("#e25c36"))
+	# The exterior cabin is opaque in this procedural fixture. Hide just
+	# those meshes in cockpit view, retaining the hood and interior dash.
+	var cabin := Node3D.new()
+	cabin.name = "ExteriorCabin"
+	car.add_child(cabin)
+	box(cabin, Vector3(1.32, 0.42, 1.55), Vector3(0, 0.40, 0.20), Color("#324c62"))
+	box(cabin, Vector3(1.38, 0.10, 1.60), Vector3(0, 0.65, 0.20), Color("#e25c36"))
+	var interior := Node3D.new()
+	interior.name = "CockpitInterior"
+	car.add_child(interior)
+	# Low dashboard, instrument binnacle and steering rim are visible
+	# below the driver's forward sightline. No opaque windshield.
+	box(interior, Vector3(1.32, 0.12, 0.42), Vector3(0, 0.27, -0.44), Color("#263039"))
+	box(interior, Vector3(0.34, 0.08, 0.20), Vector3(-0.30, 0.34, -0.43), Color("#17212b"))
+	var steering := MeshInstance3D.new()
+	var rim := TorusMesh.new()
+	rim.inner_radius = 0.095
+	rim.outer_radius = 0.125
+	steering.mesh = rim
+	steering.rotation.x = PI / 2.0
+	steering.position = Vector3(-0.30, 0.28, -0.12)
+	steering.material_override = material(Color("#161a20"))
+	interior.add_child(steering)
+	interior.visible = false
 	box(car, Vector3(1.70, 0.12, 0.18), Vector3(0, -0.10, -1.72), Color("#263039"))
 	box(car, Vector3(1.70, 0.12, 0.18), Vector3(0, -0.10, 1.72), Color("#263039"))
 	for side: float in [-1.0, 1.0]:
@@ -81,6 +110,11 @@ static func visual(value: Drive3DVehicleDefinition) -> Node3D:
 		hub.material_override = material(Color("#aab8bd"))
 		pivot.add_child(hub)
 	return car
+
+
+static func set_cockpit_view(car: Node3D, enabled: bool) -> void:
+	(car.get_node("ExteriorCabin") as Node3D).visible = not enabled
+	(car.get_node("CockpitInterior") as Node3D).visible = enabled
 
 
 static func update_visual(car: Node3D, value: Drive3DVehicleDefinition, state: Drive3DVehicleState) -> void:

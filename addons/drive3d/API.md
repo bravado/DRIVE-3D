@@ -259,3 +259,11 @@ No real physics, tire/suspension forces, race rules, track geometry, device
 input, persistence or rendering adapters are implemented in D3-02. Numeric
 profiles are initial public vocabulary; any additions/semantic changes
 require coordinated API documentation and regression coverage.
+
+## D3-05 physical drivetrain extension
+
+PhysicalDynamics adds a per-lease copied Drive3DDrivetrainProfile resource and optional
+surface_properties resolver, without changing clock or state types. DRIVETRAIN and
+TIRE_SLIP are now supported. Reset starts in first gear at idle with zero wheel
+rotation. Airborne wheels may rotate but have zero slip/contact force. See
+[handling API](../../docs/handling-api.md) for units, limits, gearing and surface seam.
