@@ -24,6 +24,13 @@ var _event_sequence: int = -1
 var _paused: bool = false
 var _caps: Drive3DBackendCapabilities
 
+func _init() -> void:
+	add_child(_cabin)
+	add_child(_interior)
+	_interior.add_child(_steering)
+	add_child(audio)
+	add_child(effects)
+
 func configure(value: Drive3DPresentationDefinition) -> bool:
 	if _tuning != null or value == null or not value.validation_errors().is_empty():
 		return false
@@ -36,7 +43,6 @@ func configure(value: Drive3DPresentationDefinition) -> bool:
 	var size_m: Vector3 = _tuning.vehicle.chassis_size_m
 	_mesh(self, _tuning.chassis_mesh, Vector3.ZERO, _paint)
 	_cabin.name = "ExteriorCabin"
-	add_child(_cabin)
 	_mesh(_cabin, _tuning.cabin_mesh, _tuning.cabin_position_m, _glass)
 	_mesh(_cabin, _tuning.roof_mesh, _tuning.roof_position_m, _paint)
 	_box(self, Vector3(size_m.x*0.98, 0.12, 0.12), Vector3(0,-0.13,-size_m.z/2), _trim)
@@ -48,11 +54,9 @@ func configure(value: Drive3DPresentationDefinition) -> bool:
 			_box(self, Vector3(0.09,0.20,0.16), Vector3(side*size_m.x*0.31, size_m.y/2+0.10, size_m.z*0.39), _trim)
 		_box(self, Vector3(size_m.x*0.95,0.07,0.34), Vector3(0,size_m.y/2+0.22,size_m.z*0.39), _paint)
 	_interior.name = "CockpitInterior"
-	add_child(_interior)
 	_box(_interior, Vector3(size_m.x*0.79,0.10,0.38), _tuning.dashboard_position_m, _trim)
 	var binnacle: Vector3 = _tuning.dashboard_position_m + Vector3(_tuning.cockpit_eye_m.x,0.064,0)
 	_box(_interior, Vector3(0.32,0.05,0.18), binnacle, _glass)
-	_interior.add_child(_steering)
 	_steering.position = _tuning.steering_position_m
 	var rim := TorusMesh.new()
 	rim.inner_radius = 0.095
@@ -110,12 +114,10 @@ func configure(value: Drive3DPresentationDefinition) -> bool:
 			_mesh(spinner, hub, Vector3.ZERO, metal).rotation.z = PI/2.0
 			_box(spinner, Vector3(w.width_m+0.025,0.04,w.radius_m*0.75), Vector3.ZERO, _trim)
 	audio.position = _tuning.engine_socket_m
-	add_child(audio)
 	var exhaust := Marker3D.new()
 	exhaust.name = "ExhaustSocket"
 	exhaust.position = _tuning.exhaust_socket_m
 	add_child(exhaust)
-	add_child(effects)
 	return true
 
 func _mesh(parent: Node3D, mesh: Mesh, at: Vector3, material: Material) -> MeshInstance3D:
