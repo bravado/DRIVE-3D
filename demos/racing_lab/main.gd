@@ -67,6 +67,10 @@ var definition: Drive3DVehicleDefinition = Car.definition()
 var ids: Array[StringName] = [&"player", &"pace"]
 var visuals: Array[Node3D] = []
 var hud := Label.new()
+var banner := Label.new()
+var _lab_window: Window
+var _original_scale: Vector2i
+var _original_aspect: Window.ContentScaleAspect
 var _reset_requested: bool = false
 var _pause_requested: bool = false
 var _ready_to_race: bool = false
@@ -119,6 +123,7 @@ func _ready() -> void:
 	var surface := Drive3DSurfaceDefinition.new()
 	surface.id = &"race_asphalt"
 	config.track.surfaces.append(surface)
+	config.race_id = &"ring_arcade"
 	config.lap_count = 2
 	config.initial_time_seconds = 45.0
 	for i: int in range(8):
@@ -198,6 +203,12 @@ func _ready() -> void:
 	camera.far = 350.0
 	camera.fov = 72.0
 	_build_dashboard()
+	_lab_window = get_window()
+	_original_scale = _lab_window.content_scale_size
+	_original_aspect = _lab_window.content_scale_aspect
+	_lab_window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	_lab_window.size_changed.connect(_layout_dashboard)
+	_layout_dashboard()
 	_ready_to_race = _restart()
 	if not _ready_to_race:
 		push_error("Racing lab setup failed")
@@ -301,11 +312,41 @@ func _build_dashboard() -> void:
 	actions.add_child(camera_button)
 	for action: StringName in [&"maneuver_left", &"maneuver_right", &"straight", &"u_turn"]:
 		touch.regions.erase(action)
+	for action: StringName in [&"reverse", &"neutral", &"drive", &"shift_down", &"shift_up"]:
+		var region: Rect2 = touch.regions[action]
+		region.position.y = 0.62
+		touch.regions[action] = region
+	canvas.add_child(banner)
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	banner.add_theme_font_size_override("font_size", 32)
+	banner.add_theme_color_override("font_outline_color", Color("#111922"))
+	banner.add_theme_constant_override("outline_size", 8)
 	canvas.add_child(touch_overlay)
 	touch_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	touch_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	touch_overlay.draw.connect(_draw_touch)
 	touch_overlay.visible = false
+
+func _layout_dashboard() -> void:
+	if not is_instance_valid(_lab_window):
+		return
+	var portrait: bool = _lab_window.size.x < _lab_window.size.y
+	var target := Vector2i(390, 640) if portrait else Vector2i(800, 450)
+	if _lab_window.content_scale_size != target:
+		_lab_window.content_scale_size = target
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	banner.size = Vector2(330, 100)
+	banner.position = Vector2(viewport_size.x * (0.5 if portrait else 0.74) - 165.0, viewport_size.y * (0.47 if portrait else 0.39) - 50.0)
+	touch_overlay.queue_redraw()
+
+func _exit_tree() -> void:
+	if is_instance_valid(_lab_window):
+		if _lab_window.size_changed.is_connected(_layout_dashboard):
+			_lab_window.size_changed.disconnect(_layout_dashboard)
+		_lab_window.content_scale_size = _original_scale
+		_lab_window.content_scale_aspect = _original_aspect
 
 func _draw_touch() -> void:
 	for action: StringName in touch.regions:
@@ -313,7 +354,8 @@ func _draw_touch() -> void:
 		var rect := Rect2(region.position * touch_overlay.size, region.size * touch_overlay.size)
 		touch_overlay.draw_rect(rect, Color(0.06, 0.12, 0.20, 0.8))
 		touch_overlay.draw_rect(rect, Color.WHITE, false, 1.0)
-		touch_overlay.draw_string(ThemeDB.fallback_font, rect.position + Vector2(4, 20), String(action), HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+		var names: Dictionary = {&"reverse": "R", &"neutral": "N", &"drive": "D", &"shift_down": "−", &"shift_up": "+", &"throttle": "GAS", &"brake": "BRAKE", &"handbrake": "HAND", &"left": "LEFT", &"right": "RIGHT"}
+		touch_overlay.draw_string(ThemeDB.fallback_font, rect.position + Vector2(4, 20), String(names.get(action, action)), HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
 
 func _cycle_camera() -> void:
 	cockpit = not cockpit
@@ -339,6 +381,10 @@ func _boundary(_tick: int, _previous_ok: bool) -> void:
 	if _reset_requested:
 		_ready_to_race = _restart()
 		_reset_requested = false
+		if not _ready_to_race:
+			push_error("Racing Lab restart failed")
+			host.shutdown()
+			return
 	elif _pause_requested:
 		if race.phase() == Drive3DRaceSession.Phase.PAUSED:
 			race.resume()
@@ -372,10 +418,22 @@ func _present() -> void:
 	if pace != null:
 		Car.update_visual(visuals[1], definition, pace.get_state())
 	var phase: Drive3DRaceSession.Phase = race.phase()
-	var status: String = "GO!"
+	var status: String = "GO!" if race.elapsed_seconds() < 1.0 else "RACING"
+	banner.text = ""
+	banner.modulate = Color.WHITE
 	match phase:
-		Drive3DRaceSession.Phase.COUNTDOWN: status = "START IN %d" % ceili(float(race.countdown_remaining_ticks()) / 60.0)
-		Drive3DRaceSession.Phase.PAUSED: status = "PAUSED"
+		Drive3DRaceSession.Phase.COUNTDOWN:
+			var seconds: int = ceili(float(race.countdown_remaining_ticks()) / 60.0)
+			status = "START IN %d" % seconds
+			banner.text = str(seconds)
+			banner.modulate = Color("#ffd15d")
+		Drive3DRaceSession.Phase.RUNNING:
+			if race.elapsed_seconds() < 1.0:
+				banner.text = "GO!"
+				banner.modulate = Color("#7bf3a0")
+		Drive3DRaceSession.Phase.PAUSED:
+			status = "PAUSED"
+			banner.text = "PAUSED"
 		Drive3DRaceSession.Phase.FINISHED: status = "RESULTS"
 		Drive3DRaceSession.Phase.PREPARATION: status = "READY"
 	var gear: String = "R" if state.gear == -1 else ("N" if state.gear == 0 else str(state.gear))
@@ -391,14 +449,30 @@ func _present() -> void:
 				lines.append("TIME %.1fs%s" % [row.remaining_seconds, "  +%.0fs" % _extension_seconds if host.clock.tick() < _extension_until else ""])
 			if row.wrong_way:
 				lines.append("WRONG WAY — TURN AROUND")
+				if phase == Drive3DRaceSession.Phase.RUNNING and float(row.finish) < 0.0 and not row.retired:
+					banner.text = "WRONG WAY"
+					banner.modulate = Color("#ff685a")
 			if row.retired:
 				lines.append("Race ended: %s — restart" % row.reason)
 			if float(row.finish) >= 0.0:
 				lines.append("Best lap %.2fs" % float(row.best_lap))
+				if phase == Drive3DRaceSession.Phase.FINISHED:
+					banner.text = "FINISH!\nP%d • %.2fs" % [row.position, row.finish]
+					banner.modulate = Color("#ffd15d")
+			elif row.retired and phase == Drive3DRaceSession.Phase.FINISHED:
+				banner.text = "RACE OVER\nRESTART"
+				banner.modulate = Color("#ff685a")
 			if config.time_trial:
 				var best: float = race.personal_best_seconds(player_id)
 				lines.append("PB: %.2fs" % best if best >= 0.0 else "PB: —")
-	lines.append("WASD • Q/E gears • C view • R restart")
+	if driver == touch:
+		lines.append("Hold steer + pedal • +/− shift")
+	elif driver == gamepad:
+		lines.append("Stick / triggers • LB/RB gears")
+	else:
+		lines.append("WASD • Q/E gears • C view • R restart")
+	if profile_option.selected != _applied_profile or automatic.button_pressed != _applied_auto or (mode_option.selected == 1) != config.time_trial:
+		lines.append("Restart to apply setup")
 	hud.text = "\n".join(lines)
 
 func _process(_delta: float) -> void:

@@ -1,6 +1,6 @@
 # D3-09 racing API (candidate)
 
-Foundation: 71109c36cd463bf9102da5805a675a19fd48e6f3. Addon-only
+Foundation: f6a6456a584d1d5fbf66ddbec9e34de08b9a25f1 (merged production drivetrain). Addon-only
 racing classes use existing track and vehicle contracts. No new tick owner,
 autoload, global input bindings, physics, camera, AI, replay or persistence.
 
@@ -12,7 +12,8 @@ autoload, global input bindings, physics, camera, AI, replay or persistence.
   grid_pose(index, root=identity). Treat the configuration as immutable for
   its lifetime, including across attempts sharing personal bests.
 - Drive3DRaceStage (Resource): checkpoint_ids (one or more explicitly
-  equivalent gates), extension_seconds (nonnegative).
+  equivalent gates), extension_seconds (nonnegative), optional progress_line_id,
+  progress_half_width_m and progress_half_height_m (positive corridor dimensions).
 - Drive3DCheckpointSweep.intersect(frame,width_m,height_m,from,to) -> Dictionary:
   empty for no hit; otherwise direction (+1 forward/-1 reverse), fraction
   (0..1), position_m. Point is chassis origin, not wheel or bumper.
@@ -78,45 +79,137 @@ retired_at, generation, total_seconds, current_lap_seconds,
 current_sector_seconds, remaining_seconds (-1 if disabled). Negative
 finish/last/best indicates unavailable. Times are seconds. Finished
 first by exact finish time, active before retired, then higher confirmed
-progress, earlier last accepted crossing, lower grid index. No speculative
-between-gate progress; exact ties use grid order. Race event sequence
+progress, earlier last accepted crossing, lower grid index. For equal confirmed progress, optional sector_fraction ranks entrants first,
+then earlier last crossing and grid order. Without reliable metadata the fraction
+is zero. Ordered gate count always dominates the fraction. Race event sequence
 is in grid iteration order then within-actor crossing order, not a global
 fraction ordering; classification uses timestamps independent of dispatch.
 No cross-platform physical determinism claim.
 
-## Demo and validation
+## Optional sector progress
 
-    make toolchain
-    make test SUITE=tests/racing/test_checkpoint_sweep.gd
-    make test SUITE=tests/racing/test_race_session.gd
-    make test SUITE=tests/racing/test_arcade_trial.gd
-    make check
-    make smoke-native
-    make smoke-web
-    make run RUN_ARGS="res://demos/racing_lab/main.tscn"
+A stage may name a Drive3DRacingLine running from its preceding unique gate to
+its unique destination gate (including the closing sector back to start).
+Both endpoints must match gate origins to within 0.5 m and forward axes must
+agree. Lines are track-local, transformed into the same rigid world frame as
+checkpoints. Branch stages intentionally use checkpoint-only ranking unless
+unambiguous sector metadata is authored.
 
-Original procedural low-poly eight-checkpoint ring uses provisional merged
-chassis and keyboard adapter, plus a scripted non-colliding mock pace car
-(no AI). Inspect starting grid, countdown, WASD steering/throttle/brake,
-space handbrake, checkpoint order, lap/sector timers, rank, two-lap finish,
-P pause, R restart. Drive counterclockwise in map view, follow gold checkpoints,
-white start/finish. Mock pace car follows a fixed circle, not traffic or
-racing AI. Both cars share the host clock. For Web-specific graphical
-validation use a disposable checkout with the racing scene as main scene,
-as described for Driving Lab. Existing smoke exports still boot bootstrap.
+The session projects consecutive committed origins onto the sector's sampled
+3D polyline, using a local-frame width and height corridor. Ambiguous projections,
+wrong-order or reverse gate crossings, discontinuous projected distance,
+out-of-corridor travel or inconsistent known path IDs invalidate fractional
+ranking for the rest of that sector. A following valid ordered gate reinitializes
+it. Backward travel reduces fraction and emits a sector-reverse wrong-way event;
+forward recovery can clear it. Reset, fault or skipped observations retire the
+entrant and discard speculative progress. There is no projection-based lap
+completion, checkpoint extension, or time award. Fraction is below one until
+a gate is actually accepted. Projection is a point/chord approximation and
+can be conservative near ambiguous corners.
 
-## Known limits / acceptance
+This is not a general anti-shortcut detector: a driver could take a shorter
+path within a valid corridor, or leave the corridor and later reach the next
+mandatory gate. Sub-tick departures/re-entries can be missed. Use sufficient
+mandatory checkpoints, bounded corridor authoring and physical course barriers;
+a separate route adherence/collision policy may be added by a game. Overpasses
+separated by more than corridor height do not earn fractional ranking. Closely
+spaced decks need narrower authored corridors or explicit path metadata.
 
-This candidate is not executed locally: no Godot or direct GitHub DNS in
-the authoring environment. Hosted CI and owner visual playtest required.
-Checkpoint ordering prevents skipped-gate shortcuts, not arbitrary
-off-track travel between legal gates. Course authors must place sufficient
-mandatory stages and physical barriers or add a separate corridor policy.
-There is no automatic route adherence test or continuous ranking along
-splines. Alternative gates are equivalent per stage, not persistent branch
-locks; more complex route-specific rules need explicit additional stages
-or a later extension. Wrong-way is detected at reverse gate crossings,
-not continuously between gates. Pose sweep is a chord approximation,
-not a curved swept-volume collision test. In-memory personal bests only.
-Demo is authored here using the original merged Driving Lab car visuals;
-no third-party art or independent publication.
+## Racing Lab
+
+The physical coupe uses the merged D3-05 drivetrain, tire model, engine braking,
+reverse gear, and assists. No library physics or input contracts are changed.
+Arcade and Stunt handling selections are independent of Auto transmission.
+Changes to race mode, profile and transmission are applied on Restart; a
+profile/transmission change acquires a fresh physical actor and forfeits its
+old per-actor PB. PB is in memory and remains across identical time-trial
+restarts; changing mode/configuration or closing the game clears it.
+
+The authored ring radius is 48 m, road width 16 m, 96 visual segments with
+continuous collision barriers, 8 mandatory directional gates, authored
+16-chord sector lines and a 3-second stationary countdown. Arcade mode uses
+two laps, a 45 s initial deadline and 8 s per accepted nonfinal gate.
+Time trial uses one lap without deadline. The second entrant in Arcade is a
+noncolliding scripted pace car, explicitly not production racing AI.
+Circuit dimensions and grip/assist values are candidate tuning, not measured
+handling results. The visual grass and road share a flat collision surface.
+The camera uses shared committed car interpolation, yaw-only chase heading,
+and the accepted Driving Lab driver-eye offset/cabin visibility in cockpit.
+
+### Controls
+
+- Keyboard: WASD or arrows, Space handbrake, Q/E down/up, 1/2/3 reverse,
+  neutral/drive; P pause, R restart, C chase/cockpit.
+- Gamepad: select Gamepad; left stick, right/left trigger throttle/brake,
+  A handbrake, shoulders shift, X/Y/B reverse/neutral/drive. Device 0 by default.
+- Mobile: select Touch; hold independent steering and throttle regions,
+  gear row R/N/D/−/+; use dashboard Restart, Pause and camera buttons.
+- Brake-to-reverse is left off in Racing Lab; explicit reverse requests use
+  the merged direction guards. Driving Lab continues to expose that option.
+
+### Native and Web playtest
+
+```sh
+git checkout d3-09-racing
+make toolchain
+make check
+make test SUITE=tests/racing/test_checkpoint_sweep.gd
+make test SUITE=tests/racing/test_race_session.gd
+make test SUITE=tests/racing/test_arcade_trial.gd
+make test SUITE=tests/racing/test_sector_progress.gd
+make run RUN_ARGS="res://demos/racing_lab/main.tscn"
+```
+
+Hold throttle during countdown: neither entrant should move. Release and
+reapply at green. Drive counterclockwise following white start and gold gates,
+brake before corners as necessary; verify the next checkpoint, rank, timed
+extensions, and lap count. Turn around through a gate and confirm no award.
+Compare manual/automatic in both handling profiles; pause, restart while
+paused, and finish both modes. Verify results, PB retention on an unchanged
+trial, and cockpit eye attachment. Test source changes and independent touch
+fingers, including after focus loss.
+
+For Web, use a disposable checkout and change the main scene only locally:
+
+```sh
+sed -i 's|res://demos/bootstrap/main.tscn|res://demos/racing_lab/main.tscn|' project.godot
+make serve-web
+# Visit the printed loopback URL, click canvas, repeat the same tests.
+# Restore project.godot before committing; actual mobile needs authorized HTTPS.
+```
+
+Stock make smoke-native and make smoke-web still boot the original bootstrap.
+Racing Lab Web input/rendering must be separately played; the native graphical
+CI test is not a Web-specific test.
+
+### Graphical CI acceptance
+
+```sh
+python3 tools/run_checked.py --log build/logs/racing-graphics.log --marker DRIVE3D_RACING_GRAPHICS_OK --timeout 240 -- xvfb-run -a -s '-screen 0 1600x1000x24' .toolchain/bin/godot --audio-driver Dummy --fixed-fps 60 --path . --script res://tools/capture_racing.gd
+```
+
+The additive CI step renders the actual scene using software GL, verifies
+multiple visible scene colors outside the dashboard, frozen countdown, actual
+keyboard throttle and gear requests, timer extension, cockpit attachment,
+pause, restart, independent handling/transmission choices, multitouch and
+a complete physical time-trial lap using real gamepad adapter events from a
+test-only pursuit controller. It asserts nine ordered crossings, one completed
+lap, a positive finish time and matching PB, tracks peak speed and radial
+error, and verifies restart clears progress while retaining PB. No chassis
+teleport, mock player, synthetic checkpoint publication, or production AI.
+Artifacts: racing-countdown, first-checkpoint, cockpit, paused,
+mobile-controls, mobile-portrait, mid-lap, results and restart PNGs under
+build/evidence/; build/logs/racing-graphics.log contains D3-09 MEASURE and
+graphical markers. Hosted output is required before claiming a measured lap
+or successful screenshots; the authoring runtime has no Godot binary or
+direct GitHub DNS.
+
+## Remaining limitations
+
+Ordered checkpoints do not prove continuous route adherence; see sector
+progress above. Alternative gates are equivalent per stage, not persistent
+branch locks. Wrong-way detection outside valid progress metadata remains
+reverse-gate based. In-memory PB only, no ghost/replay persistence.
+Scripted pace participant is noncolliding and does not adapt to traffic.
+No production racing AI (issue #10), no cross-platform determinism claim.
+The original procedural car and circuit are project-authored.

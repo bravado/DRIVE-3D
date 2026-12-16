@@ -4,6 +4,7 @@ extends SceneTree
 ## writes a chassis pose, backend state, race ledger, or simulation clock.
 
 const Lab = preload("res://demos/racing_lab/main.tscn")
+const Car = preload("res://demos/driving_lab/lab_car.gd")
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -71,13 +72,13 @@ func click(button: Control) -> void:
 		root.push_input(event, true)
 		await process_frame
 
-func player_row(lab: Node) -> Dictionary:
+func player_row(lab) -> Dictionary:
 	for row: Dictionary in lab.race.classification():
 		if row.actor_id == lab.player_id:
 			return row
 	return {}
 
-func green(lab: Node) -> bool:
+func green(lab) -> bool:
 	for n: int in range(200):
 		await lab.host.tick_boundary
 		if lab.race.phase() == Drive3DRaceSession.Phase.RUNNING:
@@ -121,7 +122,7 @@ func _run() -> void:
 	key(KEY_C, true)
 	key(KEY_C, false)
 	ok = (await capture("racing-cockpit")) and ok
-	ok = lab.cockpit and lab.camera.global_position.distance_to(lab.visuals[0].global_transform * preload("res://demos/driving_lab/lab_car.gd").COCKPIT_EYE_M) < 0.01 and ok
+	ok = lab.cockpit and lab.camera.global_position.distance_to(lab.visuals[0].global_transform * Car.COCKPIT_EYE_M) < 0.01 and ok
 	key(KEY_P, true)
 	key(KEY_P, false)
 	await lab.host.tick_boundary
@@ -164,6 +165,9 @@ func _run() -> void:
 	ok = (await capture("racing-mobile-controls")) and ok
 	finger(0, Vector2(0.10, 0.85), false)
 	finger(1, Vector2(0.90, 0.85), false)
+	root.size = Vector2i(390, 844)
+	await frames(8)
+	ok = (await capture("racing-mobile-portrait")) and ok
 	# One real, physical time-trial lap using a test-only pursuit driver.
 	lab.mode_option.select(1)
 	lab.automatic.button_pressed = true
