@@ -7,6 +7,10 @@ var host: Drive3DPhysicsHost
 var chassis_layer: int = 2
 var chassis_mask: int = 3
 var wheel_mask: int = 1
+## Captured at spawn. CCD reduces, but cannot eliminate, tunneling.
+var continuous_collision: bool = true
+var max_reported_contacts: int = 32
+var _collision_events: Array[Drive3DVehicleEvent] = []
 ## Callable(StringName) -> bool, e.g. track.surface(id) != null.
 ## Absent/invalid/unresolved metadata is always reported as unknown.
 var surface_exists: Callable
@@ -43,11 +47,12 @@ func capabilities() -> Drive3DBackendCapabilities:
 		| Drive3DBackendCapabilities.Feature.AIRBORNE
 		| Drive3DBackendCapabilities.Feature.WHEEL_KINEMATICS
 		| Drive3DBackendCapabilities.Feature.DRIVETRAIN
-		| Drive3DBackendCapabilities.Feature.TIRE_SLIP)
+		| Drive3DBackendCapabilities.Feature.TIRE_SLIP
+		| Drive3DBackendCapabilities.Feature.COLLISION_EVENTS)
 	return result
 
 
-func configure(definition: Drive3DVehicleDefinition, _actor_id: StringName) -> bool:
+func configure(definition: Drive3DVehicleDefinition, actor_id: StringName) -> bool:
 	if not is_instance_valid(host) or not host.is_inside_tree() or _body != null:
 		return false
 	if definition == null or not definition.validation_errors().is_empty():
@@ -69,7 +74,12 @@ func configure(definition: Drive3DVehicleDefinition, _actor_id: StringName) -> b
 			return false
 	if drivetrain_profile == null or not drivetrain_profile.is_valid() or definition.handling.tire_grip > 4.0:
 		return false
+	if max_reported_contacts < 1 or max_reported_contacts > 128:
+		return false
 	var body := Drive3DChassisBody.new()
+	body.continuous_cd = continuous_collision
+	body.max_contacts_reported = max_reported_contacts
+	body.set_meta(&"drive3d_collision_id", actor_id)
 	body.top_level = true
 	body.freeze = true
 	body.can_sleep = false
@@ -137,6 +147,8 @@ func reset_state(pose: Transform3D) -> Drive3DVehicleState:
 	if not is_instance_valid(_body) or not Drive3DContract.valid_pose(pose):
 		return null
 	_body.freeze = true
+	_collision_events.clear()
+	_body.contacts.clear()
 	_body.global_transform = pose
 	_body.linear_velocity = Vector3.ZERO
 	_body.angular_velocity = Vector3.ZERO
@@ -160,6 +172,7 @@ func reset_state(pose: Transform3D) -> Drive3DVehicleState:
 func set_paused(value: bool) -> void:
 	_paused = value
 	if value:
+		_collision_events.clear()
 		_pending = false
 		_samples.clear()
 		if is_instance_valid(_body):
@@ -243,12 +256,12 @@ func _steering(wheel: Drive3DWheelDefinition) -> float:
 	return _drivetrain.steering(_definition, wheel, _command, _steering_speed)
 
 
-func _material(id: StringName) -> Vector2:
+func _material(id: StringName) -> Vector3:
 	if id != &"" and _surface_properties.is_valid():
 		var value: Variant = _surface_properties.call(id)
 		if value is Drive3DSurfaceDefinition and value.id == id and value.valid():
-			return Vector2(minf(value.grip_multiplier, 4.0), minf(value.rolling_resistance, 0.3))
-	return Vector2(1.0, _drivetrain.profile.rolling_resistance)
+			return Vector3(minf(value.grip_multiplier, 4.0), minf(value.lateral_grip(), 4.0), minf(value.rolling_resistance, 0.3))
+	return Vector3(1.0, 1.0, _drivetrain.profile.rolling_resistance)
 
 
 func _reject_step() -> bool:
@@ -265,6 +278,8 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 			or not is_equal_approx(dt, Drive3DContract.DELTA_SECONDS)
 			or command == null or not command.is_valid()):
 		return _reject_step()
+	_collision_events.clear()
+	_body.contacts.clear()
 	_command = command
 	_steering_speed = previous.speed_m_s()
 	_samples.clear()
@@ -312,17 +327,22 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 			var suspension: Vector3 = normal * load_n
 			var forward: Vector3 = Drive3DTireModel.forward_axis(pose, normal, _steering(wheel))
 			var right: Vector3 = forward.cross(normal).normalized()
-			var material: Vector2 = _material(contact["surface_id"])
+			var material: Vector3 = _material(contact["surface_id"])
 			var grip: float = minf(4.0, _definition.handling.tire_grip * material.x)
+			var lateral_grip: float = minf(4.0, _definition.handling.tire_grip * material.y)
 			var lateral_scale: float = 1.0 + _definition.handling.stability_assist * 0.8
 			if not Drive3DDrivetrain.front(wheel):
 				lateral_scale *= 1.0 - _drivetrain.profile.drift_assist * command.handbrake * 0.75
 			var solved: Dictionary = Drive3DTireModel.solve(_drivetrain.profile, wheel.radius_m, _drivetrain.omega[i], drive, brake,
-				Vector2(velocity.dot(forward), velocity.dot(right)), load_n, grip, material.y, lateral_scale, dt)
+				Vector2(velocity.dot(forward), velocity.dot(right)), load_n, grip, material.z, lateral_scale, dt, lateral_grip)
 			var force_2d: Vector2 = solved["force"]
 			_drivetrain.omega[i] = solved["omega"]
 			var tangent: Vector3 = forward * force_2d.x + right * force_2d.y
-			sample["grip_limit_n"] = load_n * grip
+			# Legacy scalar cap remains an upper bound for the ellipse.
+			sample["grip_limit_n"] = load_n * maxf(grip, lateral_grip)
+			sample["longitudinal_grip"] = grip
+			sample["lateral_grip"] = lateral_grip
+			sample["rolling_resistance"] = material.z
 			if not suspension.is_finite() or not tangent.is_finite() or not (suspension + tangent).is_finite():
 				return _reject_step()
 			sample.merge(contact, true)
@@ -390,6 +410,8 @@ func finish_step() -> Drive3DVehicleState:
 	if not result.is_valid_for(_definition, capabilities()):
 		return null
 	_committed = result.snapshot()
+	_collision_events.assign(_body.contacts)
+	_body.contacts.clear()
 	_capture_drive_diagnostic()
 	_completed_integrations += 1
 	return result
@@ -439,3 +461,34 @@ func _capture_drive_diagnostic() -> void:
 		"throttle": _command.throttle if _command != null else 0.0,
 		"brake": _command.brake if _command != null else 0.0,
 	}
+
+
+## Observations are transferred only after a validated engine completion.
+func take_events() -> Array[Drive3DVehicleEvent]:
+	var events: Array[Drive3DVehicleEvent] = _collision_events
+	_collision_events = []
+	return events
+
+## Optional safe reset preflight, called at tick_boundary. Uses the actual
+## convex chassis shapes and the wheel rays; does not modify motion.
+## Caller still owns clock.reset and checkpoint selection.
+func can_recover_at(pose: Transform3D) -> bool:
+	if not is_instance_valid(_body) or _pending or not Drive3DContract.valid_pose(pose):
+		return false
+	var space: PhysicsDirectSpaceState3D = _body.get_world_3d().direct_space_state
+	for child: Node in _body.get_children():
+		if not child is CollisionShape3D:
+			continue
+		var shape := child as CollisionShape3D
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = shape.shape
+		query.transform = pose * shape.transform
+		query.collision_mask = _body.collision_mask
+		query.exclude = [_body.get_rid()]
+		if not space.intersect_shape(query, 1).is_empty():
+			return false
+	# All wheels must see static support at the candidate checkpoint.
+	for wheel: Drive3DWheelDefinition in _definition.wheels:
+		if _contact(pose, wheel).is_empty():
+			return false
+	return true

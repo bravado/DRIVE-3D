@@ -16,12 +16,14 @@ func build(definition: Drive3DTrackDefinition) -> Node3D:
 		group.transform = piece.placement
 		group.set_meta(&"drive3d_piece_id", piece.id)
 		result.add_child(group)
-		for strip: Drive3DTrackStrip in piece.strips:
+		for strip_index: int in range(piece.strips.size()):
+			var strip: Drive3DTrackStrip = piece.strips[strip_index]
 			var mesh: ArrayMesh = strip.build_mesh()
 			var body := StaticBody3D.new()
 			body.collision_layer = collision_layer
 			body.collision_mask = collision_mask
 			body.set_meta(SURFACE_META, strip.surface_id)
+			body.set_meta(&"drive3d_collision_id", StringName("track:%s:%s:strip:%d" % [definition.id, piece.id, strip_index]))
 			group.add_child(body)
 			var visual := MeshInstance3D.new()
 			visual.mesh = mesh
