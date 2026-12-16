@@ -16,12 +16,14 @@ func build(definition: Drive3DTrackDefinition) -> Node3D:
 		group.transform = piece.placement
 		group.set_meta(&"drive3d_piece_id", piece.id)
 		result.add_child(group)
-		for strip: Drive3DTrackStrip in piece.strips:
+		for strip_index: int in range(piece.strips.size()):
+			var strip: Drive3DTrackStrip = piece.strips[strip_index]
 			var mesh: ArrayMesh = strip.build_mesh()
 			var body := StaticBody3D.new()
 			body.collision_layer = collision_layer
 			body.collision_mask = collision_mask
 			body.set_meta(SURFACE_META, strip.surface_id)
+			body.set_meta(&"drive3d_collision_id", StringName("%s:strip:%d" % [_collision_prefix(definition.id, piece.id), strip_index]))
 			group.add_child(body)
 			var visual := MeshInstance3D.new()
 			visual.mesh = mesh
@@ -38,7 +40,7 @@ func build(definition: Drive3DTrackDefinition) -> Node3D:
 				imported.free()
 				result.free()
 				return null
-			if not _configure_import(imported, piece.imported_surface_id, definition):
+			if not _configure_import(imported, piece.imported_surface_id, definition, _collision_prefix(definition.id, piece.id) + ":import:0"):
 				imported.free()
 				result.free()
 				return null
@@ -47,7 +49,7 @@ func build(definition: Drive3DTrackDefinition) -> Node3D:
 
 ## Imported scenes are trusted, authored static scenes (GLB wrapper is recommended).
 ## A StaticBody3D may explicitly override the piece surface with a known ID.
-func _configure_import(node: Node, default_surface: StringName, definition: Drive3DTrackDefinition) -> bool:
+func _configure_import(node: Node, default_surface: StringName, definition: Drive3DTrackDefinition, collision_id: String) -> bool:
 	if node is CollisionObject3D and not node is StaticBody3D:
 		return false
 	if node is StaticBody3D:
@@ -59,10 +61,11 @@ func _configure_import(node: Node, default_surface: StringName, definition: Driv
 		if not Drive3DContract.valid_id(id) or definition.surface(id) == null:
 			return false
 		body.set_meta(SURFACE_META, id)
+		body.set_meta(&"drive3d_collision_id", StringName(collision_id))
 		body.collision_layer = collision_layer
 		body.collision_mask = collision_mask
-	for child: Node in node.get_children():
-		if not _configure_import(child, default_surface, definition):
+	for index: int in range(node.get_child_count()):
+		if not _configure_import(node.get_child(index), default_surface, definition, collision_id + ":%d" % index):
 			return false
 	return true
 
@@ -74,3 +77,7 @@ static func surface_id(collider: Object) -> StringName:
 		return &""
 	var id := StringName(value)
 	return id if Drive3DContract.valid_id(id) else &""
+
+## Length prefixes avoid ambiguity for IDs containing delimiters.
+static func _collision_prefix(track_id: StringName, piece_id: StringName) -> String:
+	return "track:%d:%s:%d:%s" % [String(track_id).length(), track_id, String(piece_id).length(), piece_id]

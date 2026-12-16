@@ -28,7 +28,7 @@ def main():
         print(f"RUN {rel}", flush=True)
         # Fixed frame pacing runs the long physical transmission experiment
         # faster than real time without changing the 60 Hz simulation delta.
-        pacing = ["--fixed-fps", "60"] if path.name == "test_transmission.gd" else []
+        pacing = ["--fixed-fps", "60"] if path.name == "test_transmission.gd" or path.parent.name == "stunts" else []
         if not run([args.godot, "--headless", *pacing, "--path", str(ROOT),
                     "--script", "res://" + rel],
                    ROOT / "build/logs/suites" / (rel + ".log"),
