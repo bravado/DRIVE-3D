@@ -11,6 +11,16 @@ var _steering: float = 0.0
 var _gear: Drive3DDrivingCommand.GearRequest = Drive3DDrivingCommand.GearRequest.NONE
 var _maneuver: Drive3DDrivingCommand.AssistedRequest = Drive3DDrivingCommand.AssistedRequest.NONE
 var _last := Drive3DDrivingCommand.new()
+var _intents: Array[Drive3DAssistedIntent] = []
+
+
+## Independent of gear requests. Reject overflow rather than reorder edges.
+func request_assisted_intent(kind: Drive3DAssistedIntent.Kind) -> bool:
+	var intent := Drive3DAssistedIntent.new(kind)
+	if not intent.is_valid() or _intents.size() >= Drive3DDrivingCommand.MAX_ASSISTED_INTENTS:
+		return false
+	_intents.append(intent)
+	return true
 
 
 func handle_event(_event: InputEvent, _viewport_size: Vector2 = Vector2.ZERO) -> bool:
@@ -51,10 +61,26 @@ func _update_input(token: String, action: StringName, value: float) -> void:
 		&"drive": _gear = Drive3DDrivingCommand.GearRequest.DRIVE
 		&"shift_up": _gear = Drive3DDrivingCommand.GearRequest.SHIFT_UP
 		&"shift_down": _gear = Drive3DDrivingCommand.GearRequest.SHIFT_DOWN
-		&"maneuver_left": _maneuver = Drive3DDrivingCommand.AssistedRequest.LEFT
-		&"maneuver_right": _maneuver = Drive3DDrivingCommand.AssistedRequest.RIGHT
-		&"straight": _maneuver = Drive3DDrivingCommand.AssistedRequest.STRAIGHT
-		&"u_turn": _maneuver = Drive3DDrivingCommand.AssistedRequest.U_TURN
+		&"maneuver_left":
+			if request_assisted_intent(Drive3DAssistedIntent.Kind.TURN_LEFT):
+				_maneuver = Drive3DDrivingCommand.AssistedRequest.LEFT
+		&"maneuver_right":
+			if request_assisted_intent(Drive3DAssistedIntent.Kind.TURN_RIGHT):
+				_maneuver = Drive3DDrivingCommand.AssistedRequest.RIGHT
+		&"straight":
+			if request_assisted_intent(Drive3DAssistedIntent.Kind.TURN_STRAIGHT):
+				_maneuver = Drive3DDrivingCommand.AssistedRequest.STRAIGHT
+		&"u_turn":
+			if request_assisted_intent(Drive3DAssistedIntent.Kind.TURN_U_TURN):
+				_maneuver = Drive3DDrivingCommand.AssistedRequest.U_TURN
+
+		&"lane_left": request_assisted_intent(Drive3DAssistedIntent.Kind.LANE_LEFT)
+		&"lane_right": request_assisted_intent(Drive3DAssistedIntent.Kind.LANE_RIGHT)
+		&"indicator_left": request_assisted_intent(Drive3DAssistedIntent.Kind.INDICATOR_LEFT)
+		&"indicator_right": request_assisted_intent(Drive3DAssistedIntent.Kind.INDICATOR_RIGHT)
+		&"cancel_maneuver":
+			if request_assisted_intent(Drive3DAssistedIntent.Kind.CANCEL):
+				_maneuver = Drive3DDrivingCommand.AssistedRequest.NONE
 
 
 func sample(_state: Drive3DVehicleState, _tick: int) -> Drive3DDrivingCommand:
@@ -71,6 +97,8 @@ func sample(_state: Drive3DVehicleState, _tick: int) -> Drive3DDrivingCommand:
 	command.handbrake = _strength(&"handbrake")
 	command.gear_request = _gear
 	command.assisted_request = _maneuver
+	command.assisted_intents = _intents
+	_intents = []
 	_gear = Drive3DDrivingCommand.GearRequest.NONE
 	_maneuver = Drive3DDrivingCommand.AssistedRequest.NONE
 	_last = command.normalized()
@@ -79,6 +107,7 @@ func sample(_state: Drive3DVehicleState, _tick: int) -> Drive3DDrivingCommand:
 
 func release_inputs() -> void:
 	_held.clear()
+	_intents.clear()
 	_steering = 0.0
 	_gear = Drive3DDrivingCommand.GearRequest.NONE
 	_maneuver = Drive3DDrivingCommand.AssistedRequest.NONE
