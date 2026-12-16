@@ -7,6 +7,9 @@ var start_path: StringName = &""
 var start_distance_m: float = 0.0
 var destination: StringName = &""
 var follow_route: bool = false
+## Optional repeating sequence of reachable path goals for deterministic NPCs.
+var patrol_goals: Array[StringName] = []
+var _patrol_index: int = 0
 var cruise_m_s: float = 10.0
 var maximum_m_s: float = 18.0
 var acceleration_m_s2: float = 3.0
@@ -165,6 +168,14 @@ func configure(definition: Drive3DVehicleDefinition, actor_id: StringName) -> bo
 		return false
 	if destination != &"" and (graph.path(destination) == null or graph.path(destination).airborne):
 		return false
+	if not patrol_goals.is_empty():
+		if not follow_route or patrol_goals.size() < 2 or graph.route(start_path, patrol_goals[0]).is_empty():
+			return false
+		for i: int in range(patrol_goals.size()):
+			var current: StringName = patrol_goals[i]
+			var next: StringName = patrol_goals[(i + 1) % patrol_goals.size()]
+			if current == next or graph.route(current, next).is_empty():
+				return false
 	for value: float in [cruise_m_s, maximum_m_s, acceleration_m_s2, braking_m_s2, coast_m_s2]:
 		if not Drive3DContract.finite_positive(value):
 			return false
@@ -189,6 +200,8 @@ func reset_state(pose: Transform3D) -> Drive3DVehicleState:
 	_indicator = &""
 	_indicator_since = -1
 	_events.clear()
+	_patrol_index = 0
+	_advance_patrol(start_path)
 	if not pose.is_equal_approx(spawn_pose()):
 		return null
 	var result: Drive3DVehicleState = initial_state(_definition, pose)
@@ -196,10 +209,17 @@ func reset_state(pose: Transform3D) -> Drive3DVehicleState:
 	result.path_distance_m = start_distance_m
 	return result
 
+func _goal() -> StringName:
+	return patrol_goals[_patrol_index] if not patrol_goals.is_empty() else destination
+
+func _advance_patrol(path: StringName) -> void:
+	if not patrol_goals.is_empty() and path == _goal():
+		_patrol_index = (_patrol_index + 1) % patrol_goals.size()
+
 func route_from(state: Drive3DVehicleState) -> Array[StringName]:
-	if state == null or destination == &"":
+	if state == null or _goal() == &"":
 		return []
-	return graph.route(state.path_id, destination)
+	return graph.route(state.path_id, _goal())
 
 func navigation_prompt(state: Drive3DVehicleState) -> String:
 	var route: Array[StringName] = route_from(state)
@@ -237,8 +257,8 @@ func _successor(id: StringName) -> StringName:
 				return candidate
 		# Unavailable explicit turn: stop at the seam, allow a new request.
 		return &""
-	if follow_route and destination != &"":
-		var route: Array[StringName] = graph.route(id, destination)
+	if follow_route and _goal() != &"":
+		var route: Array[StringName] = graph.route(id, _goal())
 		return route[1] if route.size() > 1 else &""
 	for candidate: StringName in options:
 		if _matches(graph.maneuver(id, candidate), &"straight"):
@@ -291,6 +311,7 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 			_observation(Drive3DVehicleEvent.Kind.LOGICAL_PATH_CHANGED, id, target_path, _active.maneuver,
 				event_offset, _indicator, _indicator_since)
 			_next.path_id = target_path
+			_advance_patrol(target_path)
 			_complete_maneuver(tick, target_path, event_offset)
 			hops += 1
 			continue
@@ -312,6 +333,7 @@ func begin_step(command: Drive3DDrivingCommand, previous: Drive3DVehicleState,
 			_begin_maneuver(id, successor, direction, event_offset)
 		_observation(Drive3DVehicleEvent.Kind.LOGICAL_PATH_CHANGED, id, successor, direction, event_offset, _indicator, _indicator_since)
 		_next.path_id = successor
+		_advance_patrol(successor)
 		_next.path_distance_m = 0.0
 		_pending = Drive3DDrivingCommand.AssistedRequest.NONE
 		hops += 1

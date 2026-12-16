@@ -195,6 +195,11 @@ func _zone_available(id: StringName, zone: StringName) -> bool:
 		return false
 	if _rear.has(zone) and _rear[zone]["owner"] != id:
 		return false
+	for reservation: Dictionary in _exits.values():
+		if reservation["owner"] != id:
+			for target: StringName in reservation["targets"]:
+				if _zone(target) == zone:
+					return false
 	for state: Drive3DVehicleState in _states:
 		if state.actor_id != id and _zone(state.path_id) == zone:
 			return false
