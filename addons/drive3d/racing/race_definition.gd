@@ -18,6 +18,13 @@ func checkpoint(id: StringName) -> Drive3DTrackCheckpoint:
 				return gate
 	return null
 
+func progress_line(id: StringName) -> Drive3DRacingLine:
+	if track != null:
+		for line: Drive3DRacingLine in track.racing_lines:
+			if line != null and line.id == id:
+				return line
+	return null
+
 func grid_pose(index: int, root: Transform3D = Transform3D.IDENTITY) -> Transform3D:
 	if track != null and index >= 0 and index < grid_spawn_ids.size():
 		for spawn: Drive3DTrackSpawn in track.spawns:
@@ -46,6 +53,21 @@ func validation_errors() -> PackedStringArray:
 			if seen.has(id) or checkpoint(id) == null:
 				errors.append("duplicate or unknown checkpoint")
 			seen[id] = true
+	# A line belongs to the sector ending at this stage, not to a branch.
+	for i: int in range(stages.size()):
+		var stage: Drive3DRaceStage = stages[i]
+		if stage == null or stage.progress_line_id == &"":
+			continue
+		var prior: Drive3DRaceStage = stages[posmod(i - 1, stages.size())]
+		var line: Drive3DRacingLine = progress_line(stage.progress_line_id)
+		if prior == null or prior.checkpoint_ids.size() != 1 or stage.checkpoint_ids.size() != 1 or line == null or not line.valid() or not Drive3DContract.finite_positive(stage.progress_half_width_m) or not Drive3DContract.finite_positive(stage.progress_half_height_m):
+			errors.append("invalid sector progress line")
+			continue
+		var first: Drive3DTrackCheckpoint = checkpoint(prior.checkpoint_ids[0])
+		var last: Drive3DTrackCheckpoint = checkpoint(stage.checkpoint_ids[0])
+		var frames: Array[Transform3D] = line.spline.frames
+		if first == null or last == null or frames[0].origin.distance_to(first.frame.origin) > 0.5 or frames[-1].origin.distance_to(last.frame.origin) > 0.5 or frames[0].basis.z.dot(first.frame.basis.z) < 0.9 or frames[-1].basis.z.dot(last.frame.basis.z) < 0.9:
+			errors.append("sector progress line endpoints must match gates")
 	seen.clear()
 	if grid_spawn_ids.is_empty():
 		errors.append("empty grid")

@@ -8,6 +8,7 @@ var _resume_phase: Phase = Phase.PREPARATION
 var _clock: Drive3DSimulationClock
 var _config: Drive3DRaceDefinition
 var _gates: Array[Dictionary] = []
+var _lines: Dictionary = {}
 var _ids: Array[StringName] = []
 var _entries: Dictionary = {}
 var _events: Array[Drive3DRaceEvent] = []
@@ -71,6 +72,7 @@ func prepare(clock: Drive3DSimulationClock, config: Drive3DRaceDefinition,
 			return false
 		entries[id] = {"grid": i, "grid_origin": state.pose.origin, "previous": state, "generation": state.generation,
 			"next": 0, "started": false, "laps": 0, "progress": 0,
+			"sector_fraction": 0.0, "sector_distance": 0.0, "sector_trusted": true,
 			"last_cross": 0.0, "lap_start": 0.0, "sector_start": 0.0,
 			"last_sector": -1.0, "last_lap": -1.0, "best_lap": -1.0,
 			"lap_times": [], "sector_times": [], "wrong_way": false,
@@ -82,8 +84,15 @@ func prepare(clock: Drive3DSimulationClock, config: Drive3DRaceDefinition,
 	_ids = ids.duplicate()
 	_entries = entries
 	_gates.clear()
+	_lines.clear()
 	for i: int in range(config.stages.size()):
 		var stage: Drive3DRaceStage = config.stages[i]
+		if stage.progress_line_id != &"":
+			var line: Drive3DRacingLine = config.progress_line(stage.progress_line_id)
+			var frames: Array[Transform3D] = []
+			for frame: Transform3D in line.spline.frames:
+				frames.append(root * frame)
+			_lines[i] = {"frames": frames, "width": stage.progress_half_width_m, "height": stage.progress_half_height_m, "path": line.path_id}
 		for id: StringName in stage.checkpoint_ids:
 			var gate: Drive3DTrackCheckpoint = config.checkpoint(id)
 			_gates.append({"id": id, "stage": i, "frame": root * gate.frame,
@@ -214,6 +223,7 @@ func _crossings(id: StringName, entry: Dictionary, previous: Drive3DVehicleState
 			return String(a.gate.id) < String(b.gate.id)
 		return float(a.fraction) < float(b.fraction))
 	var last_accepted: float = -1.0
+	var segment_origin: Vector3 = previous.pose.origin
 	for hit: Dictionary in hits:
 		var gate: Dictionary = hit.gate
 		var fraction: float = hit.fraction
@@ -222,14 +232,20 @@ func _crossings(id: StringName, entry: Dictionary, previous: Drive3DVehicleState
 			break
 		if int(hit.direction) < 0:
 			entry.wrong_way = true
+			_invalidate_progress(entry)
 			_emit(Drive3DRaceEvent.Kind.WRONG_WAY, id, gate.id, at)
 			continue
 		if int(gate.stage) != int(entry.next) or fraction <= last_accepted:
+			_invalidate_progress(entry)
 			_emit(Drive3DRaceEvent.Kind.WRONG_ORDER, id, gate.id, at)
 			continue
 		if not _clock.publish_checkpoint(id, gate.id, current.tick):
 			continue
 		last_accepted = fraction
+		segment_origin = hit.position_m
+		entry.sector_fraction = 0.0
+		entry.sector_distance = 0.0
+		entry.sector_trusted = true
 		entry.wrong_way = false
 		entry.progress = int(entry.progress) + 1
 		entry.last_cross = at
@@ -260,6 +276,38 @@ func _crossings(id: StringName, entry: Dictionary, previous: Drive3DVehicleState
 			entry.deadline = float(entry.deadline) + float(gate.extension)
 			_emit(Drive3DRaceEvent.Kind.TIME_EXTENDED, id, gate.id, at, gate.extension)
 
+	if float(entry.finish) < 0.0 and bool(entry.started):
+		_update_progress(entry, segment_origin, current)
+
+func _invalidate_progress(entry: Dictionary) -> void:
+	entry.sector_trusted = false
+	entry.sector_fraction = 0.0
+
+func _update_progress(entry: Dictionary, origin: Vector3, current: Drive3DVehicleState) -> void:
+	if not bool(entry.sector_trusted) or not _lines.has(int(entry.next)):
+		return
+	var line: Dictionary = _lines[int(entry.next)]
+	if line.path != &"" and current.path_id != &"" and line.path != current.path_id:
+		_invalidate_progress(entry)
+		return
+	var a: Dictionary = Drive3DRaceProgress.project(line.frames, origin, line.width, line.height)
+	var b: Dictionary = Drive3DRaceProgress.project(line.frames, current.pose.origin, line.width, line.height)
+	if a.is_empty() or b.is_empty():
+		_invalidate_progress(entry)
+		return
+	var motion: Vector3 = current.pose.origin - origin
+	var delta: float = float(b.distance) - float(a.distance)
+	# A shortcut/re-entry or ambiguous projection loses fractional ranking
+	# until the next authoritative gate. It can never award a stage.
+	if absf(float(a.distance) - float(entry.sector_distance)) > 1.0 or absf(delta) > motion.length() * 1.5 + 0.05:
+		_invalidate_progress(entry)
+		return
+	if delta > 0.00001 and motion.dot(b.tangent) <= 0.0:
+		_invalidate_progress(entry)
+		return
+	entry.sector_distance = float(b.distance)
+	entry.sector_fraction = clampf(float(b.distance) / float(b.length), 0.0, 0.999999)
+
 func _check_finished() -> void:
 	for id: StringName in _ids:
 		var entry: Dictionary = _entries[id]
@@ -275,6 +323,8 @@ func classification() -> Array[Dictionary]:
 		var row: Dictionary = _entries[id].duplicate(true)
 		row.erase("previous")
 		row.erase("grid_origin")
+		row.erase("sector_distance")
+		row.erase("sector_trusted")
 		row["actor_id"] = id
 		var at: float = float(row.finish) if float(row.finish) >= 0.0 else _elapsed
 		if bool(row.retired):
@@ -295,6 +345,8 @@ func classification() -> Array[Dictionary]:
 			return not bool(a.retired)
 		if int(a.progress) != int(b.progress):
 			return int(a.progress) > int(b.progress)
+		if float(a.sector_fraction) != float(b.sector_fraction):
+			return float(a.sector_fraction) > float(b.sector_fraction)
 		if float(a.last_cross) != float(b.last_cross):
 			return float(a.last_cross) < float(b.last_cross)
 		return int(a.grid) < int(b.grid))
