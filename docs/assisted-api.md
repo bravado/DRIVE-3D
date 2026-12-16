@@ -1,7 +1,7 @@
 # D3-14 assisted backend — initial implementation (draft)
 
-Foundation: 71109c36cd463bf9102da5805a675a19fd48e6f3. No changes to
-the shared vehicle, input, event, track or physical backend APIs.
+Foundation: f6a6456a584d1d5fbf66ddbec9e34de08b9a25f1. Additive ordered
+command/input contract; physical backend and track API unchanged.
 
 ## Composition
 
@@ -69,8 +69,8 @@ per sample, stripped from non-assisted backends. Keep original enum values
 and semantics. Define detached typed logical maneuver observations with
 start/completion, stable lane/subject, tick and intra-tick offset, indicator
 snapshot and generation/sequence. Publish only after successful commit.
-Do not introduce another clock, graph or human input controller. No such
-shared API changes are made in this draft. Legacy ordered replay equivalence
+Do not introduce another clock, graph or human input controller. The ordered command and input portion is now implemented; the logical event
+and full maneuver lifecycle portions remain to be completed. Legacy ordered replay equivalence
 must be demonstrated before migrating Good Driver.
 
 ## Validation
@@ -85,3 +85,16 @@ and rotated root frames. The independent finite City Drive demo and native/Web
 instructions are in [city-drive-acceptance.md](city-drive-acceptance.md).
 No Godot executable was available in the
 authoring environment; tests are authored, not claimed passing.
+
+## Replay coordination (issue #11)
+
+Proposed wire extension: optional assisted_intents array of stable integer
+IDs 1–9, maximum 64, ordered including duplicates. Missing or empty uses
+legacy assisted_request (0–4); nonempty wins, never execute the mirror twice.
+Preserve legacy records and reject unknown IDs, null entries and oversized
+arrays before dispatch. New writers must not silently discard nonempty arrays;
+older readers that cannot interpret them must reject the newer schema/ruleset.
+No direct Good Driver save import: migration needs upstream ruleset/engine,
+front-bumper offset conversion, seed, ordered commands, signal/maneuver state,
+traffic reservations and validated differential replay. No native migration
+or compatibility guarantee is made by the command representation alone.

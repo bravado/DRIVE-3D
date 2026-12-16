@@ -108,3 +108,15 @@ Standard make smoke-native and make smoke-web continue to test bootstrap.
 
 No engine or physical-device test is claimed by the implementation alone.
 No physics, vehicle transforms, input polling or global InputMap changes.
+
+## Ordered assisted intents (D3-14)
+
+The last-turn enum remains available for older consumers. New assisted consumers
+use effective_assisted_intents(), which preserves rising-edge order and avoids
+replaying the legacy mirror. The optional action names lane_left, lane_right,
+indicator_left, indicator_right and cancel_maneuver can be mapped by a host;
+request_assisted_intent(kind) is the equivalent host UI method. Queue capacity
+is 64 per sample; further requests are rejected. Gear handling (including
+request_gear) and all default mappings are unchanged. release_inputs() clears
+the entire ordered queue. Both assisted representations are removed for
+non-assisted backend dispatch. Backend support for each action is separate.

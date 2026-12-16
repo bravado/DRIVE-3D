@@ -184,6 +184,7 @@ func _begin(tick: int) -> void:
 			command = sampled.normalized()
 	if _caps.kind != Drive3DBackendCapabilities.Kind.ASSISTED:
 		command.assisted_request = Drive3DDrivingCommand.AssistedRequest.NONE
+		command.assisted_intents.clear()
 	_prepared = _backend.begin_step(command, get_state(), tick, Drive3DContract.DELTA_SECONDS)
 
 

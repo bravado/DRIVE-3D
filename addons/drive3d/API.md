@@ -267,3 +267,19 @@ surface_properties resolver, without changing clock or state types. DRIVETRAIN a
 TIRE_SLIP are now supported. Reset starts in first gear at idle with zero wheel
 rotation. Airborne wheels may rotate but have zero slip/contact force. See
 [handling API](../../docs/handling-api.md) for units, limits, gearing and surface seam.
+
+## D3-14 ordered logical command extension (additive API v1)
+
+`Drive3DAssistedIntent` (core/assisted_intent.gd) contains one typed Kind,
+with fixed integer IDs 1–9: TURN_LEFT, TURN_RIGHT, TURN_STRAIGHT, TURN_U_TURN,
+LANE_LEFT, LANE_RIGHT, INDICATOR_LEFT, INDICATOR_RIGHT, CANCEL. Command field
+`assisted_intents: Array[Drive3DAssistedIntent]` defaults to empty, max 64.
+Null or invalid entries invalidate the entire command; normalized() preserves
+order and deep-copies entries. effective_assisted_intents() returns detached
+entries; a nonempty list wins over assisted_request, otherwise the legacy
+non-NONE turn is mapped to one intent. Existing enum IDs are unchanged.
+Non-assisted actors strip both fields before backend dispatch. Gear requests
+and held analog commands are independent. The input adapter consumes its
+queue once per sample; no default keyboard/gamepad mappings changed.
+Replay writers should encode the list as ordered integer IDs, never objects;
+see docs/assisted-api.md for compatibility and outstanding behavioral work.
