@@ -50,6 +50,15 @@ func _run() -> void:
 	source.command.assisted_request = Drive3DDrivingCommand.AssistedRequest.LEFT
 	source.command.assisted_intents.append(Drive3DAssistedIntent.new(Drive3DAssistedIntent.Kind.INDICATOR_RIGHT))
 	check(clock.advance(), "Step 1")
+	check(Codec.equal_data(a_controller.command_at(&"alpha", 1), Codec.command(a_backend.seen)), "Recorded physical command equals authoritative backend dispatch")
+	var mock_controller := Drive3DReplayController.new()
+	mock_controller.backend_kind = Drive3DBackendCapabilities.Kind.MOCK
+	var mock_source := Fixture.Driver.new()
+	mock_source.command.assisted_request = Drive3DDrivingCommand.AssistedRequest.LEFT
+	mock_source.command.assisted_intents.append(Drive3DAssistedIntent.new(Drive3DAssistedIntent.Kind.CANCEL))
+	mock_controller.source = mock_source
+	var mock_command: Drive3DDrivingCommand = mock_controller.sample(a.get_state(), 1)
+	check(mock_command.assisted_request == 0 and mock_command.assisted_intents.is_empty() and mock_controller.command_at(&"alpha", 1)[6].is_empty(), "Mock decorator strips both assisted command fields")
 	check(clock.publish_checkpoint(&"alpha", &"finish", 1), "Checkpoint event")
 	check(recorder.capture(1, {"alpha": a.drain_events(), "beta": b.drain_events()}), "First committed frame")
 	var expected_a: Dictionary = Codec.state(a.get_state())
