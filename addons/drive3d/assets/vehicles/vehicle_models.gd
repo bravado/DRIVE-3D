@@ -21,8 +21,8 @@ static func hull(bottom: Vector2, top: Vector2, height: float, top_offset: float
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for face: Vector4i in faces:
-		var normal: Vector3 = (v[face.z] - v[face.x]).cross(v[face.y] - v[face.x]).normalized()
-		for i: int in [face.x, face.y, face.z, face.x, face.z, face.w]:
+		var normal: Vector3 = (v[face.y] - v[face.x]).cross(v[face.z] - v[face.x]).normalized()
+		for i: int in [face.x, face.z, face.y, face.x, face.w, face.z]:
 			tool.set_normal(normal)
 			tool.add_vertex(v[i])
 	return tool.commit()
