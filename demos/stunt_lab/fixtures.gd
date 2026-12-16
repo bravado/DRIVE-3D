@@ -6,6 +6,28 @@ const NAMES: Array[String] = ["Asphalt", "Gravel", "Dirt", "Grass", "Sand", "Low
 const COLORS: Array[Color] = [Color("#52616a"), Color("#a9947b"), Color("#8e6248"), Color("#58845a"), Color("#d5b17d"), Color("#8aa7c6")]
 const LOOP_RADIUS_M: float = 10.0
 const LOOP_ENTRY := Vector3(130, 0, -125)
+const LOOP_OFFSET_M: float = 8.0
+const LOOP_WIDTH_M: float = 5.0
+
+static func loop_frame(angle: float) -> Transform3D:
+	var p: Vector3 = LOOP_ENTRY + Vector3(LOOP_OFFSET_M * angle / TAU, LOOP_RADIUS_M * (1.0 - cos(angle)), -LOOP_RADIUS_M * sin(angle))
+	var tangent := Vector3(LOOP_OFFSET_M / (TAU * LOOP_RADIUS_M), sin(angle), -cos(angle))
+	return frame(p, tangent, Vector3(0, cos(angle), sin(angle)))
+
+static func loop_start(approach_m: float) -> Transform3D:
+	var pose: Transform3D = loop_frame(0.0)
+	pose.origin += pose.basis.z * approach_m + pose.basis.y * 0.72
+	return pose
+
+## Explicit high-load coilover setup for the loop fixture only. No extra force
+## source, contact attraction, steering assistance, or pose correction.
+static func loop_definition() -> Drive3DVehicleDefinition:
+	var value: Drive3DVehicleDefinition = Car.definition()
+	value.definition_id = &"lab_loop_coupe"
+	for wheel: Drive3DWheelDefinition in value.wheels:
+		wheel.spring_rate_n_per_m = 130000.0
+		wheel.damper_rate_ns_per_m = 9000.0
+	return value
 
 static func spawn_pose(index: int) -> Transform3D:
 	var x: float = -60.0 + index * 12.0
@@ -14,7 +36,7 @@ static func spawn_pose(index: int) -> Transform3D:
 		7: x = 28.0
 		8: x = 44.0
 		9: x = 68.0
-		10: x = 130.0
+		10: return loop_start(130.0)
 		11: x = 155.0
 	return Transform3D(Basis.IDENTITY, Vector3(x, 0.72, 5))
 
@@ -96,18 +118,20 @@ static func build(parent: Node3D) -> bool:
 	ok = ribbon(parent, &"bank", bank, 10) and ok
 	box(parent, &"bank_exit", &"asphalt", Vector3(24, 1, 10),
 		Transform3D(Basis.IDENTITY, Vector3(105, -0.5, -55)), COLORS[0])
-	lane(parent, &"loop_runway", &"asphalt", 130, 10, 12, -125)
+	var entry: Transform3D = loop_frame(0.0)
+	var approach: Transform3D = entry
+	approach.origin += entry.basis.z * 140.0
+	var entry_frames: Array[Transform3D] = [approach, entry]
+	ok = ribbon(parent, &"loop_runway", entry_frames, LOOP_WIDTH_M) and ok
 	var loop: Array[Transform3D] = []
 	for i: int in range(241):
-		var angle: float = TAU * float(i) / 240.0
-		var p: Vector3 = LOOP_ENTRY + Vector3(0, LOOP_RADIUS_M * (1 - cos(angle)), -LOOP_RADIUS_M * sin(angle))
-		var tangent := Vector3(0, sin(angle), -cos(angle))
-		var normal := Vector3(0, cos(angle), sin(angle))
-		loop.append(frame(p, tangent, normal))
-	ok = ribbon(parent, &"vertical_loop", loop, 10) and ok
-	# Planar reference loop has a shared tangent at its bottom. The
-	# outgoing straight is below the rising arc, not a welded junction.
-	lane(parent, &"loop_exit", &"asphalt", 130, 10, -125, -195)
+		loop.append(loop_frame(TAU * float(i) / 240.0))
+	ok = ribbon(parent, &"vertical_loop", loop, LOOP_WIDTH_M) and ok
+	var departure: Transform3D = loop_frame(TAU)
+	var finish: Transform3D = departure
+	finish.origin -= departure.basis.z * 70.0
+	var exit_frames: Array[Transform3D] = [departure, finish]
+	ok = ribbon(parent, &"loop_exit", exit_frames, LOOP_WIDTH_M) and ok
 	lane(parent, &"twist_runway", &"asphalt", 155, 10, 12, -30)
 	var twist: Array[Transform3D] = []
 	for i: int in range(121):

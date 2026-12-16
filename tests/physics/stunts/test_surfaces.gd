@@ -16,6 +16,8 @@ func expect(value: bool, message: String) -> void:
 	if not value:
 		ok = false
 		print("D3-08 FAIL ", message)
+		if actor != null:
+			print("D3-08 SURFACE_STATE ", actor.get_state().pose, " speed=", actor.get_state().speed_m_s(), " forces=", backend.force_samples())
 
 func ticks(count: int) -> void:
 	for i: int in range(count):
@@ -82,6 +84,9 @@ func _run() -> void:
 	var entries: Array[Drive3DSurfaceDefinition] = [invalid]
 	expect(not catalog.replace(entries) and catalog.contains(&"asphalt"), "atomic invalid catalog rejection")
 	var asphalt: Vector2 = await trial(0)
+	for index: int in range(1, 5):
+		var measured: Vector2 = await trial(index)
+		expect(measured.is_finite() and measured.x > 0.0 and measured.y > 0.0, "material measurement %s: %s" % [Fixtures.IDS[index], measured])
 	var ice: Vector2 = await trial(5)
 	expect(asphalt.x > ice.x + 0.5, "material acceleration ordering")
 	expect(ice.y > asphalt.y + 0.3, "material braking ordering")

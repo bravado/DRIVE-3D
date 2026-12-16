@@ -1,6 +1,6 @@
 # D3-08 — Surface, collision and stunt candidate
 
-Foundation: f6a6456a584d1d5fbf66ddbec9e34de08b9a25f1 (production drivetrain PR #25).
+Foundation: abf3fda07834ee1affb9e52e4cbf70f6d3181211 (production drivetrain and City Drive).
 This is a candidate, not a certified speed envelope. No new dynamics owner,
 project main scene, runtime editor, track-following force or adhesion mode.
 
@@ -89,15 +89,19 @@ Normal clock.reset remains compatible (including test air/inverted
 poses); never use reset to make a stunt succeed. The preflight does not
 guarantee escape from moving traffic after reset or future support.
 
-Reference loop radius 10 m, 240 sampled segments, 10 m road width,
-130 m approach. Ideal point mass requires v_top >= sqrt(gR) = 9.90 m/s
+Reference loop radius 10 m (YZ projection), 240 sampled segments, 5 m road width,
+130 m default approach, and 8 m lateral pitch per revolution. The entry and
+exit are tangent-matched and spatially separated. The lab selects an explicit
+loop coupe with 130 kN/m springs and 9 kN s/m damping per wheel; the standard
+coupe remains unchanged for other tests. This is an experimental high-load
+setup, not a proven fix. No contact or motion solver is changed. Ideal point mass requires v_top >= sqrt(gR) = 9.90 m/s
 (35.7 km/h) and an energy-only entry v_bottom >= sqrt(5gR) = 22.15 m/s
 (79.7 km/h). This ignores suspension/contact offsets, drivetrain work,
 drag, geometry transition and body collisions. **These are analytic
-lower-bound estimates, not a measured successful speed.** The loop is
-planar with a shared bottom tangent; the flat exit below the rising arc
-is not a welded junction. Entry/exit transitions, chassis pitch and
-single-ray contact loss can prevent completion. The actual minimum
+lower-bound estimates, not a measured successful speed.** The previous planar fixture overlapped both bottom branches and its stock
+spring-only load capacity was below the estimated bottom normal load. The
+new geometry removes that overlap; curvature discontinuity at the tangent
+junction, chassis pitch and single-ray contact loss still need measurement. The actual minimum
 successful speed and repeatability are not established. The regression
 requires ascent, inverted contact, descent and upright return; it fails
 if completion is not observed. The low-speed test releases a stationary
@@ -119,10 +123,11 @@ BARRIER (peak speed, impulse, minimum center Z), VEHICLES (both impulse
 reports and target motion), JUMP (launch speed, airborne ticks, apex and
 landing), BANK (contact tilt and displacement), LOOP (entry/top speed and
 completion stage), DETACH (fall distance). No existing assertions have
-been removed. Additional gates needed: full speed sweep and repeatability,
-actual driven low-speed loop failure, impact-induced rollover, collision
-mask negative case, per-material measurements for the remaining four
-materials, actual cornering completion and true trajectory envelope.
+been removed. Added candidate gates: four approach lengths, two repeated full approaches,
+actual driven low-speed detachment, all six material measurements and an
+excluded-barrier traversal. These assertions are not yet verified. Actual
+impact-induced rollover, full corner completion, twisted-section trajectory
+and validated speed envelope remain outstanding.
 The candidate test suite has not run in the authoring environment: no
 Godot executable or direct GitHub DNS. No measured result, native/Web
 pass, screenshot or owner acceptance is claimed. Hosted CI is required

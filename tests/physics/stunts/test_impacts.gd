@@ -87,6 +87,28 @@ func _run() -> void:
 	expect(actor.get_state().pose.is_equal_approx(paused.pose), "paused pose")
 	expect(host.clock.reset(actor.actor_id(), pose(0, 5)), "paused reset")
 	expect(actor.get_state().linear_velocity_m_s == Vector3.ZERO and actor.get_state().generation == paused.generation + 1, "reset state")
+	var filtered_backend := Drive3DPhysicalDynamics.new()
+	filtered_backend.host = host
+	filtered_backend.chassis_layer = 8
+	filtered_backend.chassis_mask = 1
+	var filtered_driver := Driver.new()
+	var filtered: Drive3DVehicleActor = host.clock.spawn(&"filtered_car", Car.definition(), filtered_backend, filtered_driver, pose(0, 5))
+	if filtered == null:
+		quit(1)
+		return
+	for i: int in range(90):
+		await host.tick_boundary
+	filtered_driver.command.throttle = 1.0
+	var barrier_events: int = 0
+	for i: int in range(660):
+		await host.tick_boundary
+		for event: Drive3DVehicleEvent in filtered.drain_events():
+			if event.kind == Drive3DVehicleEvent.Kind.COLLISION and event.subject_id == &"barrier":
+				barrier_events += 1
+		if filtered.get_state().pose.origin.z < -94.0:
+			break
+	print("D3-08 FILTER barrier_events=%d final_z=%.3f speed=%.3f" % [barrier_events, filtered.get_state().pose.origin.z, filtered.get_state().speed_m_s()])
+	expect(barrier_events == 0 and filtered.get_state().pose.origin.z < -94.0 and not filtered.is_faulted(), "excluded barrier must be traversed without collision")
 	expect(host.shutdown(), "shutdown")
 	if ok:
 		print("DRIVE3D_TEST_OK")

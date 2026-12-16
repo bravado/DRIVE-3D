@@ -25,3 +25,11 @@ Optionally provide surface_properties(id: StringName) -> Drive3DSurfaceDefinitio
 for example a callable returning track.surface(id). Invalid/mismatched/unknown
 resources fall back to neutral grip and profile rolling resistance. D3-08 owns
 actual surface catalog, collision and stunt recovery. See handling-api.md.
+
+## D3-14 logical traffic and replay seam
+
+Assisted graph commands and logical observations extend vehicle API v1
+additively. No physical capabilities, wheel states or separate simulation
+clock are introduced. Authored adjacency and traffic reservations are
+logical metadata and never substitute for surface contact. See
+[assisted API](assisted-api.md) for the fixed-tick and replay contracts.

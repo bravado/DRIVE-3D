@@ -114,7 +114,7 @@ func _build_ui() -> void:
 	column.add_child(_hud)
 
 func _spawn() -> void:
-	definition = Car.definition()
+	definition = Fixtures.loop_definition() if _index == 10 else Car.definition()
 	backend.drivetrain_profile = Drive3DDrivetrainProfile.stunt() if _handling.selected == 0 else Drive3DDrivetrainProfile.arcade()
 	backend.drivetrain_profile.automatic = _automatic.button_pressed
 	if _handling.selected == 1:
@@ -176,9 +176,10 @@ func _boundary(_tick: int, _ok: bool) -> void:
 	if _requested >= 0 or _retune:
 		var next: int = _requested if _requested >= 0 else _index
 		if backend.can_recover_at(Fixtures.spawn_pose(next)):
+			var change_vehicle: bool = (next == 10) != (_index == 10)
 			_index = next
 			_location.select(_index)
-			if _retune:
+			if _retune or change_vehicle:
 				host.clock.despawn(actor.actor_id())
 				_serial += 1
 				_spawn()
