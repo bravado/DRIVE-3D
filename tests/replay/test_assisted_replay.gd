@@ -22,6 +22,8 @@ func _run() -> void:
 	var graph := Drive3DTrackGraph.new()
 	F.line(graph, &"origin", Vector3.ZERO, Vector3(0, 0, -60))
 	F.line(graph, &"neighbor", Vector3(-4, 0, 0), Vector3(-4, 0, -60))
+	F.line(graph, &"exit", Vector3(-4, 0, -60), Vector3(-4, 0, -120))
+	F.link(graph, &"neighbor", &"exit")
 	var traffic := Drive3DLogicalTraffic.new()
 	var backend: Drive3DAssistedDynamics = _backend(graph, traffic)
 	var clock := Drive3DSimulationClock.new()
@@ -42,20 +44,34 @@ func _run() -> void:
 	var actors: Array[Drive3DVehicleActor] = [actor]
 	var kinds: Dictionary = {}
 	for i: int in range(240):
-		if i == 20:
-			check(clock.pause_actor(&"player", true), "Pause logical actor")
-		if i == 22:
-			check(clock.pause_actor(&"player", false), "Resume logical actor")
+		var operations: Array = []
+		match i:
+			10:
+				operations = [["pause_clock", true], ["pause_clock", false]]
+			11:
+				operations = [["red_gate", "neighbor", "exit", true]]
+			12:
+				operations = [["red_gate", "neighbor", "exit", false]]
+			20:
+				operations = [["pause_actor", "player", true]]
+			22:
+				operations = [["pause_actor", "player", false]]
+		for operation: Array in operations:
+			check(Verifier.apply_operation(operation, clock, graph, traffic, {"player": backend}), "Apply logical host operation " + str(operation))
 		check(F.tick(clock, traffic, actors), "Logical tick %d" % i)
 		var events: Array[Drive3DVehicleEvent] = actor.drain_events()
 		for event: Drive3DVehicleEvent in events:
 			kinds[int(event.kind)] = true
-		check(recorder.capture(clock.tick(), {"player": events}), "Logical capture %d: %s" % [i, recorder.error])
+		check(recorder.capture(clock.tick(), {"player": events}, operations), "Logical capture %d: %s" % [i, recorder.error])
 		if actor.get_state().path_id == &"neighbor":
 			break
 	check(actor.get_state().path_id == &"neighbor", "Completed lane change")
 	for kind: int in [12, 13, 14, 15]:
 		check(kinds.has(kind), "Observed logical event kind %d" % kind)
+	var reset_ops: Array = [["reset", "player"]]
+	check(Verifier.apply_operation(reset_ops[0], clock, graph, traffic, {"player": backend}), "Reset logical actor")
+	check(F.tick(clock, traffic, actors), "Logical tick after reset")
+	check(recorder.capture(clock.tick(), {"player": actor.drain_events()}, reset_ops), "Capture reset operation")
 	recorder.stop()
 	var doc: Dictionary = recorder.document()
 	var manifest: Dictionary = recorder.compatibility()
@@ -79,6 +95,16 @@ func _run() -> void:
 	fresh = Drive3DLogicalTraffic.new()
 	fresh.minimum_center_gap_m = 7.0
 	check(not Verifier.verify(doc, defs, graph, fresh, {"player": _backend(graph, fresh)}, 42, ruleset), "Reject different traffic configuration")
+	fresh = Drive3DLogicalTraffic.new()
+	check(not Verifier.verify(doc, defs, graph, fresh, {"player": _backend(graph, fresh)}, 43, ruleset), "Reject different seed")
+	fresh = Drive3DLogicalTraffic.new()
+	check(not Verifier.verify(doc, defs, graph, fresh, {"player": _backend(graph, fresh)}, 42, Codec.signature("wrong")), "Reject different ruleset")
+	var tampered: Dictionary = doc.duplicate(true)
+	tampered.frames[21].operations.clear()
+	fresh = Drive3DLogicalTraffic.new()
+	check(not Verifier.verify(tampered, defs, graph, fresh, {"player": _backend(graph, fresh)}, 42, ruleset), "Reject missing lifecycle operation")
+	for invalid: Variant in [["reset", ""], ["pause_actor", "player", 1], ["red_gate", "neighbor", "exit", null], ["pause_clock", "yes"], ["unknown"]]:
+		check(not Codec.valid_operation(invalid), "Reject malformed operation " + str(invalid))
 	var row: Array = doc.frames[1].actors.player.command.duplicate(true)
 	for invalid: Variant in [null, [0], [10], [1.5], ["1"], range(65)]:
 		row[6] = invalid

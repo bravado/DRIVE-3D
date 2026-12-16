@@ -139,6 +139,7 @@ func _run() -> void:
 	var legacy: Dictionary = doc.duplicate(true)
 	legacy.version = 1
 	for frame: Dictionary in legacy.frames:
+		frame.erase("operations")
 		for entry: Dictionary in frame.actors.values():
 			if entry.command != null:
 				entry.command.resize(6)

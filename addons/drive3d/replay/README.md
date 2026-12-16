@@ -21,10 +21,14 @@ using the real Drive3DAssistedDynamics, shared Drive3DLogicalTraffic and
 trusted graph, backend configuration, seed, ruleset and definitions.
 Use its track_signature and binding helpers when recording. It compares
 all committed frames, normalized commands and events, including logical
-payloads. The fixed-roster verifier supports actor-local pause/resume/reset.
-Dynamic red-gate changes, global pause operations, controller transfers,
-mid-session snapshots and checkpoints are not yet represented as host
-operations; do not claim those runs are verified. The original
+payloads. The fixed-roster verifier supports actor-local pause/resume/reset, global
+pause/resume and dynamic red gates via explicit ordered host operations.
+Call apply_operation at the committed boundary and pass the exact successful
+operations to capture for the NEXT committed tick. The initial tick-zero
+frame has no operations. Controller transfers, despawn, arbitrary mid-session
+snapshots and external checkpoints remain unsupported; start a new session
+instead. Hosts must log every operation; snapshots cannot expose all hidden
+logical mutations. The original
 Archive.verify_assisted callback is a trusted adapter boundary, not
 independent evidence of backend reproduction. A trajectory view of assisted
 state is not proof of deterministic reproduction.
@@ -98,7 +102,7 @@ exact payload text}. Inner fields: version, tick_rate, session, seed (decimal
 string preserving full nonnegative int64), metadata, compatibility, frames.
 Compatibility contains engine, track and keyed participants with vehicle,
 handling, drivetrain, backend, ruleset, configuration signatures and [kind,
-feature bitmask]. Frames contain global tick and keyed entries: state,
+feature bitmask]. Frames contain global tick, ordered host operations (schema 2 only) and keyed entries: state,
 command (or null), diagnostic, events. State carries complete core vehicle
 and wheel snapshots with rigid basis axes + origin and SI values. Commands
 are [throttle, brake, handbrake, steering, gear_request, assisted_request].
@@ -111,6 +115,9 @@ lowercase hex characters (eight little-endian IEEE-754 binary64 bytes).
 Strings beginning `~d3` are escaped with `~d3s:`. Dictionary keys are not
 escaped. Bounded integral values remain JSON numbers. This preserves exact
 logical offsets and states across Godot JSON parsing without tolerances.
+Host operations are ["reset", actor], ["pause_actor", actor, bool],
+["pause_clock", bool] or ["red_gate", from_path, to_path, bool], capped
+at 256 per frame, in application order. Physical frames have empty operations.
 Schema 1 retains six command fields, ten event fields and kinds
 0–11 only. Readers reject mixed versions and unsupported versions; writers
 produce schema 2. Legacy trajectories require the same trusted manifest. Actor/event identity remains scoped to

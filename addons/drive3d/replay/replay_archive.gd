@@ -96,9 +96,20 @@ static func validate(doc: Variant, expected: Dictionary, definitions: Dictionary
 	var event_ticks: Dictionary = {}
 	var event_generations: Dictionary = {}
 	for frame: Variant in doc.frames:
-		if not Codec.keys(frame, ["tick", "actors"]) or not Codec.integer(frame.tick) or (last_tick >= 0 and int(frame.tick) != last_tick + 1) or not frame.actors is Dictionary or frame.actors.size() != roster.size():
+		if not Codec.keys(frame, ["tick", "actors"] if int(doc.version) == 1 else ["tick", "actors", "operations"]) or not Codec.integer(frame.tick) or (last_tick >= 0 and int(frame.tick) != last_tick + 1) or not frame.actors is Dictionary or frame.actors.size() != roster.size():
 			return failure("Invalid frame ordering or roster")
 		var tick: int = int(frame.tick)
+		if int(doc.version) == 2:
+			if not frame.operations is Array or frame.operations.size() > Codec.MAX_EVENTS or (last_tick < 0 and not frame.operations.is_empty()):
+				return failure("Invalid host operation count or initial frame")
+			for operation: Variant in frame.operations:
+				if not Codec.valid_operation(operation):
+					return failure("Invalid host operation")
+				if operation[0] in ["reset", "pause_actor"] and not roster.has(operation[1]):
+					return failure("Unknown host operation actor")
+				for caps_value: Drive3DBackendCapabilities in capabilities.values():
+					if caps_value.kind != Drive3DBackendCapabilities.Kind.ASSISTED:
+						return failure("Logical host operations require assisted participants")
 		var event_count: int = 0
 		for id: String in roster:
 			var entry: Variant = frame.actors.get(id)

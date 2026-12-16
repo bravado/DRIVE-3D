@@ -94,7 +94,7 @@ func document() -> Dictionary:
 ## Call once at each committed boundary, including the initial state.
 ## Pass the same drained event batches that are dispatched to gameplay.
 ## A paused/faulted actor retains its last committed snapshot.
-func capture(tick: int, event_batches: Dictionary = {}) -> bool:
+func capture(tick: int, event_batches: Dictionary = {}, operations: Array = []) -> bool:
 	if _stopped:
 		return false
 	var frames: Array = _document.frames
@@ -102,6 +102,17 @@ func capture(tick: int, event_batches: Dictionary = {}) -> bool:
 		return _fail("Recording tick limit reached")
 	if not frames.is_empty() and tick != int(frames.back().tick) + 1:
 		return _fail("Missing or duplicate recording boundary")
+	if operations.size() > Codec.MAX_EVENTS or (frames.is_empty() and not operations.is_empty()):
+		return _fail("Invalid host operation count or initial frame")
+	for operation: Variant in operations:
+		if not Codec.valid_operation(operation):
+			return _fail("Invalid host operation")
+		if operation[0] in ["reset", "pause_actor"] and not _bindings.has(operation[1]):
+			return _fail("Unknown host operation actor")
+		for binding: Dictionary in _bindings.values():
+			var actor: Drive3DVehicleActor = binding.actor
+			if actor.get_capabilities().kind != Drive3DBackendCapabilities.Kind.ASSISTED:
+				return _fail("Logical operations require assisted roster")
 	for id: Variant in event_batches:
 		if not _bindings.has(id):
 			return _fail("Unknown event participant")
@@ -148,7 +159,7 @@ func capture(tick: int, event_batches: Dictionary = {}) -> bool:
 				return _fail("Event limit reached")
 		entries[id] = {"state": encoded, "command": command, "diagnostic": diagnostics, "events": events}
 		_last_state[id] = encoded
-	var frame: Dictionary = {"tick": tick, "actors": entries}
+	var frame: Dictionary = {"tick": tick, "actors": entries, "operations": operations.duplicate(true)}
 	# Account for JSON escaping in the outer checksummed envelope; bounded
 	# incrementally rather than serializing the entire run on every tick.
 	var size: int = JSON.stringify(JSON.stringify(Codec.wire_data(frame), "", true, true)).to_utf8_buffer().size() + 1

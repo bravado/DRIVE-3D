@@ -294,3 +294,19 @@ static func unwire_data(value: Variant, errors: Array) -> Variant:
 				return null
 		return result
 	return value
+
+## Explicit trusted host operations at the boundary BEFORE each frame's tick.
+## The fixed-roster logical verifier owns their application order.
+static func valid_operation(row: Variant) -> bool:
+	if not row is Array or row.is_empty() or not row[0] is String:
+		return false
+	match row[0]:
+		"reset":
+			return row.size() == 2 and identifier(row[1])
+		"pause_actor":
+			return row.size() == 3 and identifier(row[1]) and row[2] is bool
+		"pause_clock":
+			return row.size() == 2 and row[1] is bool
+		"red_gate":
+			return row.size() == 4 and identifier(row[1]) and identifier(row[2]) and row[3] is bool
+	return false

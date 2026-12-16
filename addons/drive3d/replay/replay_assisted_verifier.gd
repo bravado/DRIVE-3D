@@ -35,11 +35,33 @@ static func binding(actor: Drive3DVehicleActor, controller: Drive3DReplayControl
 	return {"actor": actor, "controller": controller, "drivetrain": Codec.signature("logical-no-drivetrain"),
 		"backend": Codec.signature(BACKEND_BUILD), "ruleset": ruleset, "configuration": configuration(backend, traffic)}
 
-## Fixed roster, static traffic configuration, fresh tick-zero spawn only.
-## Actor-local pause/resume/reset are reconstructed from boundary events.
-## Global pause, controller transfer, checkpoints, dynamic signals and
-## mid-session snapshots require a future host-operation stream; fail closed
-## on any unsupported observed lifecycle or differing committed transcript.
+## Apply and record each trusted host operation in order at a committed boundary.
+## The same function is used in the detached verifier, not a shadow backend.
+static func apply_operation(operation: Array, clock: Drive3DSimulationClock,
+		graph: Drive3DTrackGraph, traffic: Drive3DLogicalTraffic, backends: Dictionary) -> bool:
+	if not Codec.valid_operation(operation) or clock.is_tick_pending():
+		return false
+	match operation[0]:
+		"reset":
+			var backend := backends.get(operation[1]) as Drive3DAssistedDynamics
+			return backend != null and clock.reset(StringName(operation[1]), backend.spawn_pose())
+		"pause_actor":
+			return clock.pause_actor(StringName(operation[1]), operation[2])
+		"pause_clock":
+			return clock.set_paused(operation[1])
+		"red_gate":
+			var from: StringName = StringName(operation[1])
+			var to: StringName = StringName(operation[2])
+			if to not in graph.successors(from):
+				return false
+			traffic.red_gates[[from, to]] = operation[3]
+			return true
+	return false
+
+## Fresh tick-zero fixed-roster session. Initial graph/configuration is exact;
+## ordered host operations reproduce global/local pause, resets and red gates.
+## Controller transfers, despawn, external checkpoints and arbitrary mid-run
+## state imports are intentionally unsupported and fail transcript comparison.
 static func verify(doc: Dictionary, definitions: Dictionary, graph: Drive3DTrackGraph,
 		traffic: Drive3DLogicalTraffic, backends: Dictionary, seed: int, ruleset: String) -> bool:
 	if graph == null or traffic == null or not graph.validate().is_empty() or not Codec.is_signature(ruleset):
@@ -82,33 +104,23 @@ static func verify(doc: Dictionary, definitions: Dictionary, graph: Drive3DTrack
 	if ok:
 		for index: int in range(1, doc.frames.size()):
 			var frame: Dictionary = doc.frames[index]
+			for operation: Array in frame.operations:
+				if not apply_operation(operation, clock, graph, traffic, backends):
+					ok = false
+					break
 			for id: String in ids:
 				var entry: Dictionary = frame.actors[id]
-				for row: Array in entry.events:
-					var kind: int = int(row[0])
-					if kind in [1, 2, 3]:
-						if int(row[3]) != clock.tick():
-							ok = false
-							break
-						if kind == 1:
-							var backend: Drive3DAssistedDynamics = backends[id]
-							ok = clock.reset(StringName(id), backend.spawn_pose()) and ok
-						else:
-							ok = clock.pause_actor(StringName(id), kind == 2) and ok
-					elif kind < 12:
-						ok = false
-						break
 				var source: CommandSource = sources[id]
 				source.command = Codec.read_command(entry.command) if entry.command != null else null
-			if not ok or not traffic.prepare(clock.tick() + 1, actors) or not clock.advance() or not _capture(clock, actors, recorder):
+			if not ok or not traffic.prepare(clock.tick() + 1, actors) or not clock.advance() or not _capture(clock, actors, recorder, frame.operations):
 				ok = false
 				break
 		if ok:
 			ok = Codec.equal_data(recorder.document().frames, doc.frames)
 	return clock.shutdown() and ok
 
-static func _capture(clock: Drive3DSimulationClock, actors: Array[Drive3DVehicleActor], recorder: Drive3DReplayRecording) -> bool:
+static func _capture(clock: Drive3DSimulationClock, actors: Array[Drive3DVehicleActor], recorder: Drive3DReplayRecording, operations: Array = []) -> bool:
 	var batches: Dictionary = {}
 	for actor: Drive3DVehicleActor in actors:
 		batches[String(actor.actor_id())] = actor.drain_events()
-	return recorder.capture(clock.tick(), batches)
+	return recorder.capture(clock.tick(), batches, operations)
