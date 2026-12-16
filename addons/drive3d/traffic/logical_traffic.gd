@@ -10,6 +10,9 @@ var _tick: int = -1
 var _states: Array[Drive3DVehicleState] = []
 var _claims: Dictionary = {}
 var _zone_claims: Dictionary = {}
+## Exclusive target-path reservation for a continuous lateral transition.
+## Retained across ticks and pause; released only on committed target/reset/despawn.
+var _lane_claims: Dictionary = {}
 
 func prepare(next_tick: int, actors: Array[Drive3DVehicleActor]) -> bool:
 	if next_tick <= _tick or not Drive3DContract.finite_positive(minimum_center_gap_m):
@@ -26,6 +29,15 @@ func prepare(next_tick: int, actors: Array[Drive3DVehicleActor]) -> bool:
 			return false
 		seen[state.actor_id] = true
 		states.append(state)
+	for id: Variant in _lane_claims.keys():
+		var claim: Dictionary = _lane_claims[id]
+		var retained: bool = false
+		for state: Drive3DVehicleState in states:
+			if state.actor_id == id and state.generation == claim["generation"] and state.path_id == claim["source"]:
+				retained = true
+				break
+		if not retained:
+			_lane_claims.erase(id)
 	_states = states
 	_tick = next_tick
 	_claims.clear()
@@ -44,6 +56,9 @@ func room(id: StringName, path: StringName, offset: float, tick: int) -> float:
 func claim_entry(id: StringName, from_path: StringName, target: StringName, tick: int) -> bool:
 	if tick != _tick or red_gates.get([from_path, target], false):
 		return false
+	for other: Variant in _lane_claims:
+		if other != id and _lane_claims[other]["target"] == target:
+			return false
 	if _claims.has(target) and _claims[target] != id:
 		return false
 	if room(id, target, 0.0, tick) <= 0.0:
@@ -57,4 +72,25 @@ func claim_entry(id: StringName, from_path: StringName, target: StringName, tick
 				return false
 		_zone_claims[zone] = id
 	_claims[target] = id
+	return true
+
+## Conservative lane admission: empty target path and no conflicting
+## same-tick entry/transition. This intentionally rejects some safe gaps.
+func claim_lane_change(id: StringName, source: StringName, target: StringName, tick: int) -> bool:
+	if tick != _tick or source == target or _lane_claims.has(id):
+		return false
+	if path_zones.has(source) or path_zones.has(target) or _claims.has(target):
+		return false
+	for other: Variant in _lane_claims:
+		if _lane_claims[other]["source"] == target or _lane_claims[other]["target"] == target:
+			return false
+	var own: Drive3DVehicleState
+	for state: Drive3DVehicleState in _states:
+		if state.actor_id == id and state.path_id == source:
+			own = state
+		elif state.path_id == target:
+			return false
+	if own == null:
+		return false
+	_lane_claims[id] = {"source": source, "target": target, "generation": own.generation}
 	return true
