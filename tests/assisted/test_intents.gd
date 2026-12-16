@@ -1,6 +1,6 @@
 extends SceneTree
 const ContractFixture = preload("res://tests/contracts/fixture.gd")
-const Intent = Drive3DAssistedIntent
+const Intent = preload("res://addons/drive3d/core/assisted_intent.gd")
 
 func _initialize() -> void:
 	call_deferred("_run")

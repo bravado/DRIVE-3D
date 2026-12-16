@@ -1,7 +1,7 @@
 extends SceneTree
 const F = preload("res://tests/assisted/fixture.gd")
-const Intent = Drive3DAssistedIntent
-const Event = Drive3DVehicleEvent
+const Intent = preload("res://addons/drive3d/core/assisted_intent.gd")
+const Event = preload("res://addons/drive3d/core/vehicle_event.gd")
 
 func _initialize() -> void:
 	call_deferred("_run")

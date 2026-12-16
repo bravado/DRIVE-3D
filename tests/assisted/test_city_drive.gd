@@ -1,6 +1,6 @@
 extends SceneTree
 const City = preload("res://demos/city_drive/main.tscn")
-const Intent = Drive3DAssistedIntent
+const Intent = preload("res://addons/drive3d/core/assisted_intent.gd")
 
 func _initialize() -> void:
 	call_deferred("_run")
