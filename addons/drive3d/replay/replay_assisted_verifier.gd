@@ -78,7 +78,7 @@ static func verify(doc: Dictionary, definitions: Dictionary, graph: Drive3DTrack
 	if ok:
 		ok = Archive.validate(doc, recorder.compatibility(), recorder.definitions()).ok
 	if ok:
-		ok = _capture(clock, actors, recorder) and recorder.document().frames[0] == doc.frames[0]
+		ok = _capture(clock, actors, recorder) and Codec.equal_data(recorder.document().frames[0], doc.frames[0])
 	if ok:
 		for index: int in range(1, doc.frames.size()):
 			var frame: Dictionary = doc.frames[index]
@@ -104,7 +104,7 @@ static func verify(doc: Dictionary, definitions: Dictionary, graph: Drive3DTrack
 				ok = false
 				break
 		if ok:
-			ok = recorder.document().frames == doc.frames
+			ok = Codec.equal_data(recorder.document().frames, doc.frames)
 	return clock.shutdown() and ok
 
 static func _capture(clock: Drive3DSimulationClock, actors: Array[Drive3DVehicleActor], recorder: Drive3DReplayRecording) -> bool:

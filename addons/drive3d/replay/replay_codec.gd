@@ -144,7 +144,7 @@ static func valid_event(value: Variant, version: int = VERSION) -> bool:
 		return false
 	if version == 2:
 		if int(value[0]) < 12:
-			return value.slice(10) == ["", "", "", "", -1, 0.0]
+			return value[10] == "" and value[11] == "" and value[12] == "" and value[13] == "" and integer(value[14], -1, -1) and number(value[15], 0, 0)
 		if not (identifier(value[2]) and identifier(value[10]) and identifier(value[11]) and value[12] in ["straight", "left", "right", "u_turn", "enter_roundabout", "continue_roundabout", "exit_roundabout", "lane_left", "lane_right", "indicator"] and value[13] in ["", "left", "right"] and integer(value[14], -1, int(value[3])) and number(value[15], 0, Drive3DContract.DELTA_SECONDS)):
 			return false
 		return (value[13] == "" and value[14] == -1) or (value[13] != "" and value[14] >= 0)
@@ -208,3 +208,26 @@ static func scalar_map(value: Variant) -> bool:
 		if not (item is bool or number(item) or identifier(item, true)):
 			return false
 	return true
+
+## JSON decodes numbers as floats. Compare data recursively without confusing
+## a numeric value with a string/bool or accepting approximate state changes.
+static func equal_data(a: Variant, b: Variant) -> bool:
+	if typeof(a) in [TYPE_FLOAT, TYPE_INT] and typeof(b) in [TYPE_FLOAT, TYPE_INT]:
+		return float(a) == float(b)
+	if typeof(a) != typeof(b):
+		return false
+	if a is Array:
+		if a.size() != b.size():
+			return false
+		for i: int in range(a.size()):
+			if not equal_data(a[i], b[i]):
+				return false
+		return true
+	if a is Dictionary:
+		if a.size() != b.size():
+			return false
+		for key: Variant in a:
+			if not b.has(key) or not equal_data(a[key], b[key]):
+				return false
+		return true
+	return a == b

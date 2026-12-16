@@ -63,7 +63,7 @@ static func validate(doc: Variant, expected: Dictionary, definitions: Dictionary
 	if not Codec.identifier(doc.session) or not doc.seed is String or not doc.seed.is_valid_int() or doc.seed.to_int() < 0 or str(doc.seed.to_int()) != doc.seed or not Codec.scalar_map(doc.metadata):
 		return failure("Invalid session, seed or metadata")
 	var compatibility: Variant = doc.compatibility
-	if not Codec.keys(compatibility, ["engine", "track", "participants"]) or compatibility.engine != Codec.engine() or not Codec.is_signature(compatibility.track) or compatibility != expected:
+	if not Codec.keys(compatibility, ["engine", "track", "participants"]) or compatibility.engine != Codec.engine() or not Codec.is_signature(compatibility.track) or not Codec.equal_data(compatibility, expected):
 		return failure("Engine, track or participant signature mismatch")
 	if not compatibility.participants is Dictionary or compatibility.participants.is_empty() or compatibility.participants.size() > Codec.MAX_ACTORS or compatibility.participants.size() != definitions.size():
 		return failure("Invalid participant roster")
@@ -111,7 +111,7 @@ static func validate(doc: Variant, expected: Dictionary, definitions: Dictionary
 				var old: Dictionary = previous[id]
 				if state.tick < int(old.tick) or state.generation < int(old.generation):
 					return failure("Snapshot counter regression")
-				if state.tick == int(old.tick) and state.generation == int(old.generation) and entry.state != old:
+				if state.tick == int(old.tick) and state.generation == int(old.generation) and not Codec.equal_data(entry.state, old):
 					return failure("Uncommitted snapshot mutation")
 				if state.tick == tick and state.generation == int(old.generation) and entry.command == null:
 					return failure("Missing committed command")
@@ -192,4 +192,4 @@ static func verify_assisted(doc: Dictionary, expected: Dictionary, definitions: 
 	var input: Dictionary = {"compatibility": expected.duplicate(true), "seed": doc.seed, "session": doc.session,
 		"initial": doc.frames[0].duplicate(true), "commands": commands.duplicate(true)}
 	var result: Variant = reproduce.call(input)
-	return result is Array and result == doc.frames
+	return result is Array and Codec.equal_data(result, doc.frames)

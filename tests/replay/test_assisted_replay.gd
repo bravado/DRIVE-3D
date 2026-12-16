@@ -63,7 +63,7 @@ func _run() -> void:
 	check(doc.frames[1].actors.player.command[6] == [7, 5], "Ordered intent wire data")
 	var raw: String = Archive.encode(doc, manifest, defs)
 	var decoded: Dictionary = Archive.decode(raw, manifest, defs)
-	check(decoded.ok and decoded.get("document", {}).get("frames", []) == doc.frames, "Logical full archive round-trip")
+	check(decoded.ok and Codec.equal_data(decoded.get("document", {}).get("frames", []), doc.frames), "Logical full archive round-trip: " + str(decoded.get("error", "")))
 	var fresh := Drive3DLogicalTraffic.new()
 	check(Verifier.verify(doc, defs, graph, fresh, {"player": _backend(graph, fresh)}, 42, ruleset), "Real deterministic logical reproduction")
 	fresh = Drive3DLogicalTraffic.new()

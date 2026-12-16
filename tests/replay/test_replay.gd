@@ -76,7 +76,7 @@ func _run() -> void:
 	var raw: String = Archive.encode(doc, manifest, defs)
 	check(not raw.is_empty(), "Encode replay")
 	var restored: Dictionary = Archive.decode(raw, manifest, defs)
-	check(restored.ok, "Decode replay")
+	check(restored.ok, "Decode replay: " + str(restored.get("error", "")))
 	var player := Drive3DReplayPlayer.new()
 	check(player.load_document(doc, manifest, defs), "Load playback")
 	check(player.participant_ids().size() == 2, "Two participants")
