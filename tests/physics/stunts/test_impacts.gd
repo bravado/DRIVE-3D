@@ -1,0 +1,93 @@
+extends SceneTree
+const Car = preload("res://demos/driving_lab/lab_car.gd")
+const Fixtures = preload("res://demos/stunt_lab/fixtures.gd")
+const Driver = preload("res://tests/physics/stunts/driver.gd")
+var host := Drive3DPhysicsHost.new()
+var backend := Drive3DPhysicalDynamics.new()
+var second := Drive3DPhysicalDynamics.new()
+var driver := Driver.new()
+var actor: Drive3DVehicleActor
+var target: Drive3DVehicleActor
+var ok: bool = true
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func expect(value: bool, message: String) -> void:
+	if not value:
+		ok = false
+		print("D3-08 FAIL ", message)
+
+func pose(x: float, z: float) -> Transform3D:
+	return Transform3D(Basis.IDENTITY, Vector3(x, 0.72, z))
+
+func _run() -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	Fixtures.lane(world, &"ground", &"asphalt", 0, 40, 20, -220)
+	Fixtures.box(world, &"barrier", &"", Vector3(9, 3, 0.6),
+		Transform3D(Basis.IDENTITY, Vector3(0, 1.5, -90)), Color.WHITE, 4)
+	world.add_child(host)
+	backend.host = host
+	backend.chassis_mask = 7
+	second.host = host
+	second.chassis_mask = 7
+	actor = host.clock.spawn(&"test_car", Car.definition(), backend, driver, pose(0, 5))
+	target = host.clock.spawn(&"target_car", Car.definition(), second, null, pose(12, -55))
+	if actor == null or target == null:
+		quit(1)
+		return
+	for i: int in range(90):
+		await host.tick_boundary
+	driver.command.throttle = 1.0
+	var peak: float = 0.0
+	var impulse: float = 0.0
+	var min_z: float = 5.0
+	var seen: Dictionary = {}
+	for i: int in range(660):
+		await host.tick_boundary
+		var state: Drive3DVehicleState = actor.get_state()
+		peak = maxf(peak, state.speed_m_s())
+		min_z = minf(min_z, state.pose.origin.z)
+		for event: Drive3DVehicleEvent in actor.drain_events():
+			if event.kind != Drive3DVehicleEvent.Kind.COLLISION or event.subject_id != &"barrier":
+				continue
+			expect(not seen.has(event.tick), "duplicate subject in tick")
+			seen[event.tick] = true
+			impulse = maxf(impulse, event.impulse_ns)
+			expect(event.position_m.is_finite() and absf(event.position_m.z + 90) < 1.0, "barrier contact position")
+		if impulse > 0.0 and state.speed_m_s() < 2.0:
+			break
+	expect(peak > 15.0 and impulse > 0.0 and min_z > -90.0, "high-speed barrier / tunneling bound")
+	print("D3-08 BARRIER peak_m_s=%.3f impulse_ns=%.3f min_center_z=%.3f" % [peak, impulse, min_z])
+	expect(host.clock.reset(actor.actor_id(), pose(12, 5)), "impact reset")
+	expect(not backend.can_recover_at(pose(12, -55)), "occupied recovery rejected")
+	driver.command.throttle = 1.0
+	var car_impulse: float = 0.0
+	var target_impulse: float = 0.0
+	var target_speed: float = 0.0
+	for i: int in range(600):
+		await host.tick_boundary
+		target_speed = maxf(target_speed, target.get_state().speed_m_s())
+		for event: Drive3DVehicleEvent in actor.drain_events():
+			if event.kind == Drive3DVehicleEvent.Kind.COLLISION and event.subject_id == &"target_car":
+				car_impulse = maxf(car_impulse, event.impulse_ns)
+		for event: Drive3DVehicleEvent in target.drain_events():
+			if event.kind == Drive3DVehicleEvent.Kind.COLLISION and event.subject_id == &"test_car":
+				target_impulse = maxf(target_impulse, event.impulse_ns)
+		if car_impulse > 0.0 and target_impulse > 0.0 and target_speed > 1.0:
+			break
+	expect(car_impulse > 0.0 and target_impulse > 0.0 and target_speed > 1.0, "physical two-car impact")
+	print("D3-08 VEHICLES impulse_a=%.3f impulse_b=%.3f target_speed=%.3f" % [car_impulse, target_impulse, target_speed])
+	expect(not actor.is_faulted() and not target.is_faulted(), "impact fault")
+	expect(host.clock.pause_actor(actor.actor_id(), true), "pause")
+	var paused: Drive3DVehicleState = actor.get_state()
+	for i: int in range(10):
+		await host.tick_boundary
+	expect(actor.get_state().pose.is_equal_approx(paused.pose), "paused pose")
+	expect(host.clock.reset(actor.actor_id(), pose(0, 5)), "paused reset")
+	expect(actor.get_state().linear_velocity_m_s == Vector3.ZERO and actor.get_state().generation == paused.generation + 1, "reset state")
+	expect(host.shutdown(), "shutdown")
+	if ok:
+		print("DRIVE3D_TEST_OK")
+	quit(0 if ok else 1)
