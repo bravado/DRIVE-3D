@@ -93,6 +93,10 @@ func _run() -> void:
 	# Drive each real actor with the selected controller; verify committed motion
 	# and wheel spin rather than applying synthetic visual transforms.
 	demo._router.set_input_focused(true)
+	# Ensure the desktop keyboard source even on a touch-capable runner.
+	demo._source.button_pressed = false
+	await host.tick_boundary
+	await host.tick_boundary
 	for i: int in range(3):
 		demo._pending_select = i
 		await host.tick_boundary
@@ -130,6 +134,24 @@ func _run() -> void:
 	await host.tick_boundary
 	await host.tick_boundary
 	_check(demo._driver == demo._touch and demo._touch_overlay.visible, "touch controller transfer")
+	for viewport: Vector2i in [Vector2i(844,390),Vector2i(390,844)]:
+		root.size = viewport
+		await _frames(4)
+		demo._router.set_input_focused(true)
+		var touch := InputEventScreenTouch.new()
+		touch.index = 0
+		touch.position = root.get_visible_rect().size * Vector2(0.90,0.88)
+		touch.pressed = true
+		demo._router.dispatch(touch,root.get_visible_rect().size)
+		await host.tick_boundary
+		await host.tick_boundary
+		_check(demo._touch.last_sample().throttle > 0.0, "touch throttle viewport %s" % viewport)
+		_check(await _capture("touch-%dx%d" % [viewport.x,viewport.y]), "touch capture %s" % viewport)
+		touch.pressed = false
+		demo._router.dispatch(touch,root.get_visible_rect().size)
+		await host.tick_boundary
+		await host.tick_boundary
+		_check(demo._touch.last_sample().throttle == 0.0, "touch release viewport %s" % viewport)
 	demo._source.button_pressed = false
 	await host.tick_boundary
 	await host.tick_boundary

@@ -196,7 +196,8 @@ func present(state: Drive3DVehicleState, caps: Drive3DBackendCapabilities,
 		detail = null
 	var identity_changed: bool = _current == null or state.actor_id != _current.actor_id or state.generation != _current.generation or state.tick < _current.tick
 	var same_tick: bool = not identity_changed and state.tick == _current.tick
-	var contiguous: bool = not identity_changed and state.tick == _current.tick+1 and not _paused and not paused
+	var consecutive: bool = not identity_changed and state.tick == _current.tick+1
+	var contiguous: bool = consecutive and not _paused and not paused
 	if identity_changed:
 		clear_target()
 	if not same_tick:
@@ -215,7 +216,7 @@ func present(state: Drive3DVehicleState, caps: Drive3DBackendCapabilities,
 		_previous_spin.assign(_spin)
 	visible = true
 	_paused = paused
-	if not contiguous and not same_tick:
+	if not consecutive and not same_tick:
 		_logical_indicator = Drive3DPresentationSample.Indicator.OFF
 		_logical_indicator_since = -1
 	var shifted: bool = contiguous and caps.supports(Drive3DBackendCapabilities.Feature.DRIVETRAIN) and _previous.gear != state.gear
