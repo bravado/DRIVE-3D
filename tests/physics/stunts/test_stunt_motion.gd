@@ -74,10 +74,86 @@ func loop_attempt(approach_m: float) -> Dictionary:
 			print("D3-08 LOOP_TRACE approach=%.1f tick=%d stage=%d position=%s up=%s speed=%.3f energy_j_kg=%.3f gear=%d rpm=%.0f grounded=%s impulse=%.1f" % [approach_m, state.tick, stage, p, state.pose.basis.y, speed, energy, state.gear, state.engine_rpm, state.grounded, peak_impulse])
 			if i - entered_tick < 180:
 				print("D3-08 LOOP_WHEELS ", backend.force_samples())
+				for wheel: Drive3DWheelState in state.wheels:
+					print("D3-08 LOOP_SLIP ", wheel.wheel_id, " long=", wheel.longitudinal_slip, " lateral=", wheel.lateral_slip_rad, " compression=", wheel.suspension_compression_m, " normal=", wheel.contact_normal)
+				print("D3-08 LOOP_DRIVE ", backend.drivetrain_diagnostic())
 		if stage == 4 or state.pose.origin.y < -15.0 or (entered_tick >= 0 and i - entered_tick > 300):
 			break
 	print("D3-08 LOOP approach_m=%.1f entry_m_s=%.3f top_m_s=%.3f stage=%d peak_y=%.3f detached=%s peak_impulse_ns=%.1f" % [approach_m, entry_speed, top_speed, stage, peak_height, detached, peak_impulse])
 	return {"stage": stage, "entry": entry_speed, "top": top_speed, "detached": detached, "peak": peak_height}
+
+## Ordinary steering/pedal commands only; neither controller moves the body.
+func steer_toward(state: Drive3DVehicleState, target: Vector3, target_speed: float) -> void:
+	var desired: Vector3 = target - state.pose.origin
+	desired.y = 0.0
+	var right: Vector3 = state.pose.basis.x
+	right.y = 0.0
+	var forward: Vector3 = -state.pose.basis.z
+	forward.y = 0.0
+	var error: float = atan2(desired.dot(right.normalized()), desired.dot(forward.normalized()))
+	driver.command.steering = clampf(error * 2.5, -1.0, 1.0)
+	driver.command.throttle = clampf((target_speed - state.speed_m_s()) * 0.35, 0.0, 1.0)
+	driver.command.brake = clampf((state.speed_m_s() - target_speed - 0.7) * 0.5, 0.0, 1.0)
+
+func corner_trial() -> void:
+	expect(host.clock.reset(actor.actor_id(), Fixtures.spawn_pose(9)), "full bank approach reset")
+	await ticks(90)
+	var max_error: float = 0.0
+	var contact_ticks: int = 0
+	var entered: bool = false
+	var exited: bool = false
+	for i: int in range(900):
+		var state: Drive3DVehicleState = actor.get_state()
+		var p: Vector3 = state.pose.origin
+		var target := Vector3(68, 0, -35)
+		if p.z < -27.0:
+			var angle: float = clampf(atan2(-p.z - 30.0, 93.0 - p.x), 0.0, PI * 0.5)
+			var lookahead: float = minf(PI * 0.5, angle + 0.20)
+			target = Vector3(93.0 - 25.0 * cos(lookahead), 0.0, -30.0 - 25.0 * sin(lookahead))
+			if angle >= 1.40:
+				target = Vector3(106, 0, -55)
+			if p.z <= -30.0 and p.x <= 93.0:
+				entered = true
+				max_error = maxf(max_error, absf(Vector2(p.x - 93.0, p.z + 30.0).length() - 25.0))
+				if state.grounded:
+					contact_ticks += 1
+		if p.x > 96.0 and absf(p.z + 55.0) < 4.5 and state.grounded:
+			exited = true
+			break
+		if p.y < -3.0:
+			break
+		steer_toward(state, target, 8.0)
+		await ticks(1)
+	print("D3-08 BANK_FULL entered=%s exited=%s max_radial_error=%.3f grounded_ticks=%d" % [entered, exited, max_error, contact_ticks])
+	expect(entered and exited and max_error < 4.0 and contact_ticks >= 60, "complete banked corner within road bounds")
+
+func twist_trial() -> void:
+	expect(host.clock.reset(actor.actor_id(), Fixtures.spawn_pose(11)), "twisted hill reset")
+	await ticks(90)
+	var peak_y: float = 0.0
+	var max_offset: float = 0.0
+	var positive: bool = false
+	var negative: bool = false
+	var exited: bool = false
+	for i: int in range(900):
+		var state: Drive3DVehicleState = actor.get_state()
+		var p: Vector3 = state.pose.origin
+		peak_y = maxf(peak_y, p.y)
+		if p.z < -30.0 and p.z > -75.0:
+			max_offset = maxf(max_offset, absf(p.x - 155.0))
+			for wheel: Drive3DWheelState in state.wheels:
+				if wheel.grounded:
+					positive = positive or wheel.contact_normal.x > 0.25
+					negative = negative or wheel.contact_normal.x < -0.25
+		if p.z < -78.0 and state.grounded:
+			exited = true
+			break
+		if p.y < -3.0:
+			break
+		steer_toward(state, Vector3(155, 0, p.z - 8.0), 10.0)
+		await ticks(1)
+	print("D3-08 TWIST exited=%s peak_y=%.3f max_offset=%.3f opposite_normals=%s/%s" % [exited, peak_y, max_offset, positive, negative])
+	expect(exited and peak_y > 6.0 and max_offset < 4.0 and positive and negative, "complete twisted hill with opposite bank contacts")
 
 func _run() -> void:
 	var world := Node3D.new()
@@ -137,6 +213,8 @@ func _run() -> void:
 	await ticks(120)
 	expect(tilted and actor.get_state().pose.origin.distance_to(bank_pose.origin) > 1.0, "bank local contact and motion")
 	print("D3-08 BANK tilted=%s displacement=%.3f" % [tilted, actor.get_state().pose.origin.distance_to(bank_pose.origin)])
+	await corner_trial()
+	await twist_trial()
 	# Use the same explicitly configured loop vehicle as Stunt Lab.
 	expect(host.clock.despawn(actor.actor_id()), "despawn standard stunt coupe")
 	actor = host.clock.spawn(&"loop_motion", Fixtures.loop_definition(), backend, driver, Fixtures.spawn_pose(10))

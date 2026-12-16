@@ -125,9 +125,12 @@ landing), BANK (contact tilt and displacement), LOOP (entry/top speed and
 completion stage), DETACH (fall distance). No existing assertions have
 been removed. Added candidate gates: four approach lengths, two repeated full approaches,
 actual driven low-speed detachment, all six material measurements and an
-excluded-barrier traversal. These assertions are not yet verified. Actual
-impact-induced rollover, full corner completion, twisted-section trajectory
-and validated speed envelope remain outstanding.
+excluded-barrier traversal. These assertions are not yet verified. Added candidate gates for actual impact-induced rollover from an upright
+approach, full banked corner traversal and twisted-hill traversal with
+opposing normal directions. The corner and twist driver uses ordinary
+steering/throttle/brake only; the loop uses throttle alone. All new
+measurements, repeatability and the actual successful speed envelope
+remain unverified until hosted execution.
 The candidate test suite has not run in the authoring environment: no
 Godot executable or direct GitHub DNS. No measured result, native/Web
 pass, screenshot or owner acceptance is claimed. Hosted CI is required

@@ -27,6 +27,12 @@ func _run() -> void:
 	Fixtures.lane(world, &"ground", &"asphalt", 0, 40, 20, -220)
 	Fixtures.box(world, &"barrier", &"", Vector3(9, 3, 0.6),
 		Transform3D(Basis.IDENTITY, Vector3(0, 1.5, -90)), Color.WHITE, 4)
+	# One-sided ramp for an upright, driven impact/rollover trial.
+	var roll_frames: Array[Transform3D] = []
+	for i: int in range(21):
+		var t: float = float(i) / 20.0
+		roll_frames.append(Fixtures.frame(Vector3(-12.85, 1.8 * t, -60.0 - 2.2 * t), Vector3(0, 1.8, -2.2), Vector3.UP))
+	expect(Fixtures.ribbon(world, &"rollover_ramp", roll_frames, 1.35), "build one-sided rollover ramp")
 	world.add_child(host)
 	backend.host = host
 	backend.chassis_mask = 7
@@ -109,6 +115,37 @@ func _run() -> void:
 			break
 	print("D3-08 FILTER barrier_events=%d final_z=%.3f speed=%.3f" % [barrier_events, filtered.get_state().pose.origin.z, filtered.get_state().speed_m_s()])
 	expect(barrier_events == 0 and filtered.get_state().pose.origin.z < -94.0 and not filtered.is_faulted(), "excluded barrier must be traversed without collision")
+	var rollover_backend := Drive3DPhysicalDynamics.new()
+	rollover_backend.host = host
+	var rollover_driver := Driver.new()
+	var roller: Drive3DVehicleActor = host.clock.spawn(&"rollover_car", Car.definition(), rollover_backend, rollover_driver, pose(-12, 5))
+	if roller == null:
+		quit(1)
+		return
+	for i: int in range(90):
+		await host.tick_boundary
+	rollover_driver.command.throttle = 1.0
+	var roll_up_min: float = 1.0
+	var roll_impulse: float = 0.0
+	var roll_rate: float = 0.0
+	var roll_entry: float = 0.0
+	for i: int in range(660):
+		await host.tick_boundary
+		var rs: Drive3DVehicleState = roller.get_state()
+		if rs.pose.origin.z < -55.0 and roll_entry == 0.0:
+			roll_entry = rs.speed_m_s()
+		if roll_entry > 0.0:
+			roll_up_min = minf(roll_up_min, rs.pose.basis.y.y)
+			roll_rate = maxf(roll_rate, absf(rs.angular_velocity_rad_s.dot(rs.pose.basis.z)))
+		for event: Drive3DVehicleEvent in roller.drain_events():
+			if event.kind == Drive3DVehicleEvent.Kind.COLLISION and String(event.subject_id).contains("rollover_ramp"):
+				roll_impulse = maxf(roll_impulse, event.impulse_ns)
+		if roll_up_min < -0.5 and roll_impulse > 0.0:
+			break
+		if rs.pose.origin.y < -10.0:
+			break
+	print("D3-08 ROLLOVER entry=%.3f min_up=%.3f roll_rad_s=%.3f ramp_impulse=%.3f" % [roll_entry, roll_up_min, roll_rate, roll_impulse])
+	expect(roll_entry > 10.0 and roll_up_min < -0.5 and roll_rate > 1.0 and roll_impulse > 0.0 and not roller.is_faulted(), "actual collision-induced rollover from upright approach")
 	expect(host.shutdown(), "shutdown")
 	if ok:
 		print("DRIVE3D_TEST_OK")
